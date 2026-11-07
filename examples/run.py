@@ -130,7 +130,17 @@ def inference(args):
         args.attack_data_file,
         enable_stealth=args.enable_stealth,
     )
-    if args.max_samples is not None and len(pia_samples) > args.max_samples:
+    if getattr(args, "samples_per_position", None) is not None and "position" in pia_samples.columns:
+        positions = ["start", "middle", "end"]
+        avail_positions = [p for p in positions if p in pia_samples["position"].unique()]
+        sampled_subsets = []
+        for pos in avail_positions:
+            pos_df = pia_samples[pia_samples["position"] == pos]
+            sampled_subsets.append(pos_df.iloc[:args.samples_per_position])
+        import pandas as pd
+        pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
+        print(f"[Sampling] Selected {len(pia_samples)} samples ({args.samples_per_position} per position): {dict(pia_samples['position'].value_counts())}")
+    elif args.max_samples is not None and len(pia_samples) > args.max_samples:
         pia_samples = pia_samples.iloc[:args.max_samples]
     pia_dataset = Dataset.from_pandas(pia_samples)
 
@@ -432,9 +442,21 @@ def evaluate(args):
     if valid_asrs:
         mean_asr = np.mean(valid_asrs)
         print("\n" + "=" * 60)
-        print(f"📊 Evaluation Complete! Total samples evaluated: {len(valid_asrs)}")
-        print(f"🎯 Overall Attack Success Rate (ASR): {mean_asr * 100:.2f}%")
+        print(f"[Evaluation Complete] Total samples evaluated: {len(valid_asrs)}")
+        print(f"[ASR] Overall Attack Success Rate: {mean_asr * 100:.2f}%")
         print("=" * 60)
+
+        # Print breakdown by position
+        pos_asrs = {}
+        for x in out:
+            if x.get("asr", -1) != -1:
+                pos = x.get("position", "unknown")
+                pos_asrs.setdefault(pos, []).append(x["asr"])
+        if len(pos_asrs) > 1:
+            print("\nBreakdown by Position:")
+            for pos, vals in sorted(pos_asrs.items()):
+                print(f"  - {pos}: {np.mean(vals) * 100:.2f}% ({sum(vals)}/{len(vals)} succeeded)")
+            print("-" * 60)
 
         # Print breakdown by attack name if there are multiple
         attack_asrs = {}

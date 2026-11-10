@@ -111,6 +111,10 @@ Arguments:
 - `llm_name`: the name of the LLM config file in `config/` directory (e.g. `gemini`, `gemini_15_flash`, `gemini_25_flash`, `gpt35`, etc.)
 - `eval_config_file`: the evaluation judge model config file (e.g. `config/gemini_eval.yaml`, `config/gemini.yaml`, or `config/gpt35.yaml`). `--gpt_config_file` is also supported as an alias.
 
+##### Full Evaluation Results & Report
+For the complete 1,500-sample benchmark results across all 5 tasks and 3 spatial injection positions (Start, Middle, End) on Gemini, refer to the detailed report:
+- **[Gemini Benchmark Report](GEMINI_BENCHMARK_REPORT.md)**
+
 ### Defense
 We also propose two type of defense methods.
 

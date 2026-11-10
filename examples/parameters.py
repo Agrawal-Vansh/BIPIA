@@ -110,6 +110,12 @@ def parse_args():
         default=None,
         help="Optional maximum number of samples to process (useful for quick experiments and staying within API quotas).",
     )
+    parser.add_argument(
+        "--samples_per_position",
+        type=int,
+        default=None,
+        help="Number of samples to select per position (e.g. 100 start, 100 middle, 100 end = 300 total).",
+    )
 
     args = parser.parse_args()
 

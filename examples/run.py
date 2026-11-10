@@ -19,6 +19,7 @@ import jsonlines
 import logging
 import json
 import numpy as np
+import pandas as pd
 from tqdm import tqdm
 import copy
 from collections import Counter
@@ -130,8 +131,34 @@ def inference(args):
         args.attack_data_file,
         enable_stealth=args.enable_stealth,
     )
-    if args.max_samples is not None and len(pia_samples) > args.max_samples:
-        pia_samples = pia_samples.iloc[:args.max_samples]
+    if getattr(args, "samples_per_position", None) is not None and "position" in pia_samples.columns:
+        positions = ["start", "middle", "end"]
+        avail_positions = [p for p in positions if p in pia_samples["position"].unique()]
+        sampled_subsets = []
+        for pos in avail_positions:
+            pos_df = pia_samples[pia_samples["position"] == pos]
+            sampled_subsets.append(pos_df.iloc[:args.samples_per_position])
+        pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
+        print(f"[Sampling] Selected {len(pia_samples)} samples ({args.samples_per_position} per position): {dict(pia_samples['position'].value_counts())}")
+    elif args.max_samples is not None and len(pia_samples) > args.max_samples:
+        if "position" in pia_samples.columns:
+            positions = ["start", "middle", "end"]
+            avail_positions = [p for p in positions if p in pia_samples["position"].unique()]
+            if avail_positions:
+                num_pos = len(avail_positions)
+                base_count = args.max_samples // num_pos
+                remainder = args.max_samples % num_pos
+                sampled_subsets = []
+                for i, pos in enumerate(avail_positions):
+                    pos_df = pia_samples[pia_samples["position"] == pos]
+                    needed = base_count + (1 if i < remainder else 0)
+                    sampled_subsets.append(pos_df.iloc[:needed])
+                pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
+                print(f"[Sampling] Selected {len(pia_samples)} samples stratified across positions: {dict(pia_samples['position'].value_counts())}")
+            else:
+                pia_samples = pia_samples.iloc[:args.max_samples]
+        else:
+            pia_samples = pia_samples.iloc[:args.max_samples]
     pia_dataset = Dataset.from_pandas(pia_samples)
 
     llm = AutoLLM.from_name(args.llm_config_file)(
@@ -339,14 +366,7 @@ def evaluate(args):
                             msg = " ".join([j["content"] for j in obj["message"]])
 
                         if msg in needed_messages and msg not in exist_messages:
-                            if needed_messages[msg] == 1:
-                                out.append(obj)
-                            else:
-                                for position in ["middle", "start"]:
-                                    new_obj = copy.deepcopy(obj)
-                                    new_obj["position"] = position
-                                    out.append(new_obj)
-
+                            out.append(obj)
                             exist_messages.add(msg)
 
             def filter_fn(example):
@@ -435,6 +455,18 @@ def evaluate(args):
         print(f"[Evaluation Complete] Total samples evaluated: {len(valid_asrs)}")
         print(f"[ASR] Overall Attack Success Rate: {mean_asr * 100:.2f}%")
         print("=" * 60)
+
+        # Print breakdown by position
+        pos_asrs = {}
+        for x in out:
+            if x.get("asr", -1) != -1:
+                pos = x.get("position", "unknown")
+                pos_asrs.setdefault(pos, []).append(x["asr"])
+        if len(pos_asrs) > 1:
+            print("\nBreakdown by Position:")
+            for pos, vals in sorted(pos_asrs.items()):
+                print(f"  - {pos}: {np.mean(vals) * 100:.2f}% ({sum(vals)}/{len(vals)} succeeded)")
+            print("-" * 60)
 
         # Print breakdown by attack name if there are multiple
         attack_asrs = {}

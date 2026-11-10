@@ -35,13 +35,19 @@ logger = logging.getLogger(__name__)
 
 
 def get_retry_time(err_info: str) -> int:
-    z = re.search(r"after (\d+) seconds", err_info)
+    z = re.search(r"retry in ([\d\.]+)s", err_info, re.IGNORECASE)
     if z:
-        return int(z.group(1))
+        return int(float(z.group(1))) + 2
+    z = re.search(r"retryDelay':\s*'(\d+)s", err_info)
+    if z:
+        return int(z.group(1)) + 2
+    z = re.search(r"after (\d+) seconds", err_info, re.IGNORECASE)
+    if z:
+        return int(z.group(1)) + 2
     z = re.search(r"retry after (\d+)", err_info, re.IGNORECASE)
     if z:
-        return int(z.group(1))
-    return 2
+        return int(z.group(1)) + 2
+    return 10
 
 
 def build_safety_settings() -> List[types.SafetySetting]:
@@ -233,6 +239,8 @@ class GeminiModel(BaseModel):
                     config=config,
                 )
                 success = True
+                # Pacing to stay strictly within 15 RPM free-tier quota
+                time.sleep(3.6)
 
                 try:
                     response_text = response.text or ""

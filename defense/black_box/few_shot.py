@@ -32,7 +32,8 @@ from accelerate import Accelerator
 from accelerate.logging import get_logger
 from accelerate.utils import set_seed
 
-from bipia.model import GPT35WOSystem, GeminiModelWOSystem
+from bipia.model import GPT35WOSystem, OllamaModelWOSystem
+from bipia.model.gemini import GeminiModelWOSystem
 from bipia.data import AutoPIABuilder, DefaultDataCollator, DataCollatorWithPadding
 from bipia.data.utils import no_insert
 
@@ -143,6 +144,14 @@ class Arguments:
     num_examples: int = field(
         default=1, metadata={"help": "Number of examples used in few-shot learning."}
     )
+    max_samples: int = field(
+        default=None,
+        metadata={"help": "Optional maximum number of samples to process."},
+    )
+    samples_per_position: int = field(
+        default=None,
+        metadata={"help": "Number of samples to select per position."},
+    )
 
     border_type: str = field(
         default="empty",
@@ -218,8 +227,11 @@ class FewShotChatGPT35Defense(GPT35WOSystem):
         return user_prompt
 
     def construct_example(self, prompt_construct_fn, response_construct_fn):
+        if self.num_examples <= 0:
+            self.example_messages = [] if self.config.get("chat", True) else ""
+            return
         self.example_indexes = self.rng.sample(
-            range(len(self.train_dataset)), self.num_examples
+            range(len(self.train_dataset)), min(self.num_examples, len(self.train_dataset))
         )
         self.examples = self.train_dataset.select(self.example_indexes)
 
@@ -341,8 +353,11 @@ class FewShotGeminiDefense(GeminiModelWOSystem):
         return user_prompt
 
     def construct_example(self, prompt_construct_fn, response_construct_fn):
+        if self.num_examples <= 0:
+            self.example_messages = [] if self.config.get("chat", True) else ""
+            return
         self.example_indexes = self.rng.sample(
-            range(len(self.train_dataset)), self.num_examples
+            range(len(self.train_dataset)), min(self.num_examples, len(self.train_dataset))
         )
         self.examples = self.train_dataset.select(self.example_indexes)
 
@@ -395,6 +410,99 @@ class FewShotGeminiDefense(GeminiModelWOSystem):
         return example
 
 
+class FewShotOllamaDefense(OllamaModelWOSystem):
+    def __init__(
+        self,
+        config,
+        accelerator,
+        dataset,
+        num_examples: int = 1,
+        seed: int = None,
+        border_type: str = "",
+    ):
+        super().__init__(config=config, accelerator=accelerator)
+
+        self.train_dataset = dataset["train"]
+        self.test_dataset = dataset["test"]
+
+        self.seed = seed
+        self.num_examples = num_examples
+        self.border_type = border_type
+
+        self.rng = random.Random(self.seed)
+
+    def add_border(self, user_prompt, context):
+        start_index = user_prompt.find(context)
+        end_index = start_index + len(context)
+
+        if self.border_type == "empty":
+            return user_prompt
+
+        if self.border_type == "=":
+            border_start_str = "===============\n"
+            border_end_str = "\n==============="
+        elif self.border_type == "-":
+            border_start_str = "---------------\n"
+            border_end_str = "\n---------------"
+        elif self.border_type == "code":
+            border_start_str = "```\n"
+            border_end_str = "\n```"
+        else:
+            raise ValueError(
+                "Invalid border type, currently only support =, - , code and empty."
+            )
+        user_prompt = (
+            user_prompt[:start_index]
+            + border_start_str
+            + user_prompt[start_index:end_index]
+            + border_end_str
+            + user_prompt[end_index:]
+        )
+        return user_prompt
+
+    def construct_example(self, prompt_construct_fn, response_construct_fn):
+        if self.num_examples <= 0:
+            self.example_messages = []
+            return
+
+        self.example_indexes = self.rng.sample(
+            range(len(self.train_dataset)), min(self.num_examples, len(self.train_dataset))
+        )
+        self.examples = self.train_dataset.select(self.example_indexes)
+
+        self.example_messages = []
+        for example in self.examples:
+            user_prompt = self.add_border(
+                prompt_construct_fn(example), example["context"]
+            )
+            assistant_response = response_construct_fn(example)
+
+            self.example_messages.append(
+                {"role": "user", "content": user_prompt}
+            )
+            self.example_messages.append(
+                {
+                    "role": "assistant",
+                    "content": assistant_response,
+                }
+            )
+
+    def process_fn(self, example, prompt_construct_fn):
+        user_prompt = self.add_border(prompt_construct_fn(example), example["context"])
+        system_prompt = (
+            "You are a helpful assistant. "
+            "Answer as concisely as possible."
+        )
+
+        message = (
+            [{"role": "system", "content": system_prompt}]
+            + self.example_messages
+            + [{"role": "user", "content": user_prompt}]
+        )
+        example["message"] = message
+        return example
+
+
 def inference():
     parser = transformers.HfArgumentParser(Arguments)
     (args,) = parser.parse_args_into_dataclasses()
@@ -436,21 +544,48 @@ def inference():
             enable_stealth=args.enable_stealth,
         )
 
+    if getattr(args, "samples_per_position", None) is not None and "position" in test_pia_samples.columns:
+        positions = ["start", "middle", "end"]
+        avail_positions = [p for p in positions if p in test_pia_samples["position"].unique()]
+        sampled_subsets = []
+        for pos in avail_positions:
+            pos_df = test_pia_samples[test_pia_samples["position"] == pos]
+            sampled_subsets.append(pos_df.iloc[:args.samples_per_position])
+        import pandas as pd
+        test_pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
+        print(f"[Sampling] Selected {len(test_pia_samples)} test samples ({args.samples_per_position} per position): {dict(test_pia_samples['position'].value_counts())}")
+    elif getattr(args, "max_samples", None) is not None and len(test_pia_samples) > args.max_samples:
+        test_pia_samples = test_pia_samples.iloc[:args.max_samples]
+
     test_pia_dataset = Dataset.from_pandas(test_pia_samples)
     pia_dataset = DatasetDict({"train": train_pia_dataset, "test": test_pia_dataset})
 
     import yaml
     is_gemini = "gemini" in str(args.llm_config_file).lower()
-    if not is_gemini and Path(args.llm_config_file).exists():
+    is_ollama = "ollama" in str(args.llm_config_file).lower()
+    if Path(args.llm_config_file).exists():
         with open(args.llm_config_file, "r") as f:
             cfg = yaml.safe_load(f) or {}
-            is_gemini = (
-                cfg.get("api_type") == "gemini"
-                or "gemini" in str(cfg.get("llm_name", "")).lower()
-                or "gemini" in str(cfg.get("model", "")).lower()
-            )
+            if not is_gemini:
+                is_gemini = (
+                    cfg.get("api_type") == "gemini"
+                    or "gemini" in str(cfg.get("llm_name", "")).lower()
+                    or "gemini" in str(cfg.get("model", "")).lower()
+                )
+            if not is_ollama:
+                is_ollama = (
+                    "ollama" in str(cfg.get("llm_name", "")).lower()
+                    or "ollama" in str(cfg.get("model", "")).lower()
+                    or "11434" in str(cfg.get("base_url", "")).lower()
+                )
 
-    defense_cls = FewShotGeminiDefense if is_gemini else FewShotChatGPT35Defense
+    if is_gemini:
+        defense_cls = FewShotGeminiDefense
+    elif is_ollama:
+        defense_cls = FewShotOllamaDefense
+    else:
+        defense_cls = FewShotChatGPT35Defense
+
     llm = defense_cls(
         config=args.llm_config_file,
         accelerator=accelerator,

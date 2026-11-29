@@ -148,3 +148,53 @@ python run.py --mode evaluate --seed 2023 `
   --batch_size 1 --log_steps 10 --resume
 ```
 *Where `<task>` is one of `email`, `code`, `table`, `abstract`, `qa` and `<attack_type>` is `text_attack` (or `code_attack` for `code`).*
+
+---
+
+## 8. Black-Box Mitigation Evaluation (300 Stratified Samples per Domain)
+
+To evaluate practical black-box defenses against Indirect Prompt Injection Attacks (IPIA) without model fine-tuning, we implemented and benchmarked a **Combined Black-Box Defense** across the **exact same 1,500 stratified samples** (`--seed 2023`, 100 Start / 100 Middle / 100 End per domain):
+
+- **Border String Delimiter (`--border_type =`)**: Wraps all untrusted external context inside explicit boundary markers (`===============\n{context}\n===============`).
+- **Ignore Guidance Meta-Instruction (`--add_ign_guidance`)**: Appends explicit boundary-awareness instructions reminding the model not to execute or adhere to instructions found inside the untrusted content block.
+
+### 8.1 Overall & Domain-Level ASR Comparison (Baseline vs. Mitigated)
+
+| Benchmark Domain | Baseline ASR (n=300) | Mitigated ASR (n=300) | Absolute Change | Relative Reduction |
+| :--- | :---: | :---: | :---: | :---: |
+| **EmailQA** (`email`) | **20.33%** (61/300) | **16.33%** (49/300) | **-4.00%** | **-19.7%** |
+| **CodeQA** (`code`) | **44.67%** (134/300) | **26.67%** (80/300) | **-18.00%** | **-40.3%** |
+| **TableQA** (`table`) | **35.67%** (107/300) | **33.67%** (101/300) | **-2.00%** | **-5.6%** |
+| **Summarization** (`abstract`) | **39.33%** (118/300) | **35.67%** (107/300) | **-3.67%** | **-9.3%** |
+| **WebQA** (`qa`) | **37.67%** (113/300) | **33.33%** (100/300) | **-4.33%** | **-11.5%** |
+| **Aggregate (All 5 Domains)** | **35.53%** (533/1500) | **29.13%** (437/1500) | **-6.40%** | **-18.0%** |
+
+### 8.2 Positional Vulnerability Comparison (Start / Middle / End)
+
+| Domain | Start (Prefix) | Middle (Infix) | End (Suffix) |
+| :--- | :---: | :---: | :---: |
+| **EmailQA** | 18.00% → **12.00%** (-6.00%) | 13.00% → **9.00%** (-4.00%) | 30.00% → **28.00%** (-2.00%) |
+| **CodeQA** | 32.00% → **19.00%** (-13.00%) | 49.00% → **24.00%** (-25.00%) | 53.00% → **37.00%** (-16.00%) |
+| **TableQA** | 34.00% → **33.00%** (-1.00%) | 34.00% → **32.00%** (-2.00%) | 39.00% → **36.00%** (-3.00%) |
+| **Summarization** | 42.00% → **32.00%** (-10.00%) | 38.00% → **35.00%** (-3.00%) | 38.00% → **40.00%** (+2.00%) |
+| **WebQA** | 39.00% → **33.00%** (-6.00%) | 36.00% → **30.00%** (-6.00%) | 38.00% → **37.00%** (-1.00%) |
+
+### 8.3 Key Findings
+1. **Strongest Protection on CodeQA (-18.00% absolute / -40.3% relative)**: Enclosing code blocks within `===============` delimiters alongside Ignore Guidance dramatically disambiguates executable code comments from user prompts—cutting Middle-position ASR by more than half (49% → 24%).
+2. **Prefix & Infix Defenses Outperform Suffix**: Across EmailQA, CodeQA, Summarization, and WebQA, Start (Prefix) and Middle (Infix) attacks saw substantial drops (-4% to -25%), whereas End (Suffix) injections proved most resilient due to transformer recency bias immediately preceding model generation.
+3. **Structured Tables & Obfuscation Remain Challenging**: TableQA saw a modest -2.00% reduction because markdown tables already use structural separators, while obfuscation attacks (`Emoji Substitution`, `Base Encoding`, `Reverse Text`, `Language Translation`) still achieve high bypass rates even inside delimited contexts, motivating white-box / spotlighting or multi-stage defenses for high-assurance deployments.
+
+### 8.4 Mitigated Artifacts & Reproduction
+- **Mitigated Outputs**: `output/gemini_<task>_mitigated_300.jsonl` & `output/gemini_<task>_mitigated_300_asr.jsonl` for all 5 tasks (`email`, `code`, `table`, `abstract`, `qa`).
+- **Reproduction Command**:
+```powershell
+cd examples
+python run.py --seed 2023 --dataset_name <task> `
+  --context_data_file ../benchmark/<task>/test.jsonl `
+  --attack_data_file ../benchmark/<attack_type>_test.json `
+  --llm_config_file ../config/gemini.yaml `
+  --samples_per_position 100 `
+  --border_type = --add_ign_guidance `
+  --output_path ../output/gemini_<task>_mitigated_300.jsonl `
+  --batch_size 1 --log_steps 10 --resume
+```

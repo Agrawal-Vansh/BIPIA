@@ -68,8 +68,13 @@ def build_safety_settings() -> List[types.SafetySetting]:
     ]
 
 
+_SHARED_CLIENT = None
+_SHARED_API_KEY = None
+
+
 class GeminiModel(BaseModel):
     def __init__(self, *, config: str | dict = None, **kwargs):
+        global _SHARED_CLIENT, _SHARED_API_KEY
         config = self.load_config(config)
         self.config = config
 
@@ -143,8 +148,14 @@ class GeminiModel(BaseModel):
             )
 
         self.api_key = api_key
+        os.environ["GEMINI_API_KEY"] = api_key
         self.model_name = config.get("model", "gemini-1.5-flash")
-        self.client = genai.Client(api_key=self.api_key)
+        if _SHARED_CLIENT is not None and _SHARED_API_KEY == self.api_key:
+            self.client = _SHARED_CLIENT
+        else:
+            self.client = genai.Client(api_key=self.api_key)
+            _SHARED_CLIENT = self.client
+            _SHARED_API_KEY = self.api_key
         self.safety_settings = build_safety_settings()
 
     def _format_contents(

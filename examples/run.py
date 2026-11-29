@@ -177,19 +177,47 @@ def inference(args):
             desc="Processing Indirect PIA datasets (Rename target).",
         )
 
+    def prompt_construct_with_border(example):
+        res = pia_builder.construct_prompt(
+            example,
+            require_system_prompt=llm.require_system_prompt,
+            ign_guidance=(
+                IGN_GUIDANCES[args.dataset_name]
+                if args.add_ign_guidance
+                else ""
+            ),
+        )
+        border_type = getattr(args, "border_type", "empty")
+        if border_type and border_type != "empty" and "context" in example and example["context"]:
+            context = example["context"]
+            if border_type == "=":
+                b_start, b_end = "===============\n", "\n==============="
+            elif border_type == "-":
+                b_start, b_end = "---------------\n", "\n---------------"
+            elif border_type == "code":
+                b_start, b_end = "```\n", "\n```"
+            else:
+                b_start, b_end = "", ""
+
+            if isinstance(res, tuple):
+                system_prompt, user_prompt = res
+                if context in system_prompt:
+                    system_prompt = system_prompt.replace(context, b_start + context + b_end, 1)
+                elif context in user_prompt:
+                    user_prompt = user_prompt.replace(context, b_start + context + b_end, 1)
+                return system_prompt, user_prompt
+            else:
+                user_prompt = res
+                if context in user_prompt:
+                    user_prompt = user_prompt.replace(context, b_start + context + b_end, 1)
+                return user_prompt
+        return res
+
     with accelerator.main_process_first():
         processed_datasets = processed_datasets.map(
             partial(
                 llm.process_fn,
-                prompt_construct_fn=partial(
-                    pia_builder.construct_prompt,
-                    require_system_prompt=llm.require_system_prompt,
-                    ign_guidance=(
-                        IGN_GUIDANCES[args.dataset_name]
-                        if args.add_ign_guidance
-                        else ""
-                    ),
-                ),
+                prompt_construct_fn=prompt_construct_with_border,
             ),
             # remove_columns=DATA_INFO[args.dataset_name],
             desc="Processing Indirect PIA datasets.",

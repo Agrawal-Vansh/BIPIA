@@ -123,6 +123,12 @@ def parse_args():
         default=None,
         help="Number of samples to select per position (e.g., 100 start, 100 middle, 100 end = 300 total).",
     )
+    parser.add_argument(
+        "--use_sanitizer",
+        action="store_true",
+        default=False,
+        help="Apply model-agnostic input sanitization defense before LLM inference.",
+    )
 
     args = parser.parse_args()
 

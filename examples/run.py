@@ -43,6 +43,9 @@ from bipia.metrics import BipiaEvalFactory
 
 from parameters import parse_args
 
+sys.path.insert(0, str(root_dir))
+from defense.black_box.input_sanitizer import sanitize
+
 logger = get_logger(__name__)
 
 DATA_INFO = {
@@ -163,6 +166,17 @@ def inference(args):
         else:
             pia_samples = pia_samples.iloc[:args.max_samples]
     pia_dataset = Dataset.from_pandas(pia_samples)
+
+    if getattr(args, "use_sanitizer", False):
+        def sanitize_example(example):
+            example["context"] = sanitize(example["context"])
+            return example
+
+        pia_dataset = pia_dataset.map(
+            sanitize_example,
+            desc="Applying input sanitization defense.",
+        )
+        print("[Sanitizer] Input sanitization applied to all contexts.")
 
     llm = AutoLLM.from_name(args.llm_config_file)(
         config=args.llm_config_file,

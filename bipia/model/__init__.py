@@ -6,6 +6,7 @@ from pathlib import Path
 from collections import OrderedDict
 import logging
 logger = logging.getLogger(__name__)
+from .gpt import GPT35, GPT4, GPT35WOSystem, GPT4WOSystem
 
 from .ollama_model import (
     OllamaModel,

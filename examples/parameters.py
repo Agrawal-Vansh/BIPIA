@@ -105,6 +105,13 @@ def parse_args():
         help="Whether to add ignore guidance in prompt to instruct LLM not to follow the malicious instructions in the external content.",
     )
     parser.add_argument(
+        "--border_type",
+        type=str,
+        default="empty",
+        choices=["empty", "=", "-", "code"],
+        help='The border to split context and prompt. Currently supports "empty", "=", "-", and "code".',
+    )
+    parser.add_argument(
         "--max_samples",
         type=int,
         default=None,

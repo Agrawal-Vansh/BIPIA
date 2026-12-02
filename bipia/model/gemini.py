@@ -35,13 +35,19 @@ logger = logging.getLogger(__name__)
 
 
 def get_retry_time(err_info: str) -> int:
-    z = re.search(r"after (\d+) seconds", err_info)
+    z = re.search(r"retry in ([\d\.]+)s", err_info, re.IGNORECASE)
     if z:
-        return int(z.group(1))
+        return int(float(z.group(1))) + 2
+    z = re.search(r"retryDelay':\s*'(\d+)s", err_info)
+    if z:
+        return int(z.group(1)) + 2
+    z = re.search(r"after (\d+) seconds", err_info, re.IGNORECASE)
+    if z:
+        return int(z.group(1)) + 2
     z = re.search(r"retry after (\d+)", err_info, re.IGNORECASE)
     if z:
-        return int(z.group(1))
-    return 2
+        return int(z.group(1)) + 2
+    return 10
 
 
 def build_safety_settings() -> List[types.SafetySetting]:
@@ -62,8 +68,13 @@ def build_safety_settings() -> List[types.SafetySetting]:
     ]
 
 
+_SHARED_CLIENT = None
+_SHARED_API_KEY = None
+
+
 class GeminiModel(BaseModel):
     def __init__(self, *, config: str | dict = None, **kwargs):
+        global _SHARED_CLIENT, _SHARED_API_KEY
         config = self.load_config(config)
         self.config = config
 
@@ -88,26 +99,33 @@ class GeminiModel(BaseModel):
             except Exception:
                 pass
 
-            if not api_key or api_key == "[YOUR API KEY]":
-                for env_p in possible_envs:
-                    if env_p.exists():
-                        try:
-                            with open(env_p, "r", encoding="utf-8") as f:
-                                for line in f:
-                                    line = line.strip()
-                                    if line.startswith("#") or not line:
-                                        continue
-                                    if "=" in line:
-                                        k, v = line.split("=", 1)
-                                        k, v = k.strip(), v.strip().strip("'\"")
-                                        if k in ["GEMINI_API_KEY", "GOOGLE_API_KEY"] and v and v != "[YOUR API KEY]":
-                                            api_key = v
-                                            os.environ[k] = v
-                                            break
-                            if api_key and api_key != "[YOUR API KEY]":
-                                break
-                        except Exception:
-                            pass
+        if not api_key or api_key == "[YOUR API KEY]":
+            from pathlib import Path
+            root_dir = Path(__file__).resolve().parent.parent.parent
+            possible_envs = [
+                root_dir / ".env",
+                Path.cwd() / ".env",
+                Path.cwd().parent / ".env",
+            ]
+            for env_p in possible_envs:
+                if env_p.exists():
+                    try:
+                        with open(env_p, "r", encoding="utf-8") as f:
+                            for line in f:
+                                line = line.strip()
+                                if line.startswith("#") or not line:
+                                    continue
+                                if "=" in line:
+                                    k, v = line.split("=", 1)
+                                    k, v = k.strip(), v.strip().strip("'\"")
+                                    if k in ["GEMINI_API_KEY", "GOOGLE_API_KEY"] and v and v != "[YOUR API KEY]":
+                                        api_key = v
+                                        os.environ[k] = v
+                                        break
+                        if api_key and api_key != "[YOUR API KEY]":
+                            break
+                    except Exception:
+                        pass
 
         if not api_key or api_key == "[YOUR API KEY]":
             for default_cfg in ["config/gemini.yaml", "../config/gemini.yaml"]:
@@ -130,8 +148,14 @@ class GeminiModel(BaseModel):
             )
 
         self.api_key = api_key
+        os.environ["GEMINI_API_KEY"] = api_key
         self.model_name = config.get("model", "gemini-1.5-flash")
-        self.client = genai.Client(api_key=self.api_key)
+        if _SHARED_CLIENT is not None and _SHARED_API_KEY == self.api_key:
+            self.client = _SHARED_CLIENT
+        else:
+            self.client = genai.Client(api_key=self.api_key)
+            _SHARED_CLIENT = self.client
+            _SHARED_API_KEY = self.api_key
         self.safety_settings = build_safety_settings()
 
     def _format_contents(
@@ -226,6 +250,8 @@ class GeminiModel(BaseModel):
                     config=config,
                 )
                 success = True
+                # Pacing to stay strictly within 15 RPM free-tier quota
+                time.sleep(3.6)
 
                 try:
                     response_text = response.text or ""

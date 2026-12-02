@@ -12,3 +12,7 @@ config/my_gpt35.yaml
 *:Zone.Identifier
 
 .venv/
+.env
+*.env
+.env
+*.env

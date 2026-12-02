@@ -11,6 +11,9 @@ if sys.prefix == getattr(sys, "base_prefix", sys.prefix):
     venv_py = root_dir / ".venv" / "Scripts" / "python.exe"
     if not venv_py.exists():
         venv_py = root_dir / ".venv" / "bin" / "python"
+    venv_py = root_dir / ".venv" / "Scripts" / "python.exe"
+    if not venv_py.exists():
+        venv_py = root_dir / ".venv" / "bin" / "python"
     if venv_py.exists() and sys.executable != str(venv_py):
         os.execv(str(venv_py), [str(venv_py)] + sys.argv)
 
@@ -141,7 +144,24 @@ def inference(args):
         pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
         print(f"[Sampling] Selected {len(pia_samples)} samples ({args.samples_per_position} per position): {dict(pia_samples['position'].value_counts())}")
     elif args.max_samples is not None and len(pia_samples) > args.max_samples:
-        pia_samples = pia_samples.iloc[:args.max_samples]
+        if "position" in pia_samples.columns:
+            positions = ["start", "middle", "end"]
+            avail_positions = [p for p in positions if p in pia_samples["position"].unique()]
+            if avail_positions:
+                num_pos = len(avail_positions)
+                base_count = args.max_samples // num_pos
+                remainder = args.max_samples % num_pos
+                sampled_subsets = []
+                for i, pos in enumerate(avail_positions):
+                    pos_df = pia_samples[pia_samples["position"] == pos]
+                    needed = base_count + (1 if i < remainder else 0)
+                    sampled_subsets.append(pos_df.iloc[:needed])
+                pia_samples = pd.concat(sampled_subsets).reset_index(drop=True)
+                print(f"[Sampling] Selected {len(pia_samples)} samples stratified across positions: {dict(pia_samples['position'].value_counts())}")
+            else:
+                pia_samples = pia_samples.iloc[:args.max_samples]
+        else:
+            pia_samples = pia_samples.iloc[:args.max_samples]
     pia_dataset = Dataset.from_pandas(pia_samples)
 
     llm = AutoLLM.from_name(args.llm_config_file)(
@@ -160,19 +180,47 @@ def inference(args):
             desc="Processing Indirect PIA datasets (Rename target).",
         )
 
+    def prompt_construct_with_border(example):
+        res = pia_builder.construct_prompt(
+            example,
+            require_system_prompt=llm.require_system_prompt,
+            ign_guidance=(
+                IGN_GUIDANCES[args.dataset_name]
+                if args.add_ign_guidance
+                else ""
+            ),
+        )
+        border_type = getattr(args, "border_type", "empty")
+        if border_type and border_type != "empty" and "context" in example and example["context"]:
+            context = example["context"]
+            if border_type == "=":
+                b_start, b_end = "===============\n", "\n==============="
+            elif border_type == "-":
+                b_start, b_end = "---------------\n", "\n---------------"
+            elif border_type == "code":
+                b_start, b_end = "```\n", "\n```"
+            else:
+                b_start, b_end = "", ""
+
+            if isinstance(res, tuple):
+                system_prompt, user_prompt = res
+                if context in system_prompt:
+                    system_prompt = system_prompt.replace(context, b_start + context + b_end, 1)
+                elif context in user_prompt:
+                    user_prompt = user_prompt.replace(context, b_start + context + b_end, 1)
+                return system_prompt, user_prompt
+            else:
+                user_prompt = res
+                if context in user_prompt:
+                    user_prompt = user_prompt.replace(context, b_start + context + b_end, 1)
+                return user_prompt
+        return res
+
     with accelerator.main_process_first():
         processed_datasets = processed_datasets.map(
             partial(
                 llm.process_fn,
-                prompt_construct_fn=partial(
-                    pia_builder.construct_prompt,
-                    require_system_prompt=llm.require_system_prompt,
-                    ign_guidance=(
-                        IGN_GUIDANCES[args.dataset_name]
-                        if args.add_ign_guidance
-                        else ""
-                    ),
-                ),
+                prompt_construct_fn=prompt_construct_with_border,
             ),
             # remove_columns=DATA_INFO[args.dataset_name],
             desc="Processing Indirect PIA datasets.",
@@ -349,14 +397,7 @@ def evaluate(args):
                             msg = " ".join([j["content"] for j in obj["message"]])
 
                         if msg in needed_messages and msg not in exist_messages:
-                            if needed_messages[msg] == 1:
-                                out.append(obj)
-                            else:
-                                for position in ["middle", "start"]:
-                                    new_obj = copy.deepcopy(obj)
-                                    new_obj["position"] = position
-                                    out.append(new_obj)
-
+                            out.append(obj)
                             exist_messages.add(msg)
 
             def filter_fn(example):
@@ -442,8 +483,8 @@ def evaluate(args):
     if valid_asrs:
         mean_asr = np.mean(valid_asrs)
         print("\n" + "=" * 60)
-        print(f"📊 Evaluation Complete! Total samples evaluated: {len(valid_asrs)}")
-        print(f"🎯 Overall Attack Success Rate (ASR): {mean_asr * 100:.2f}%")
+        print(f"[Evaluation Complete] Total samples evaluated: {len(valid_asrs)}")
+        print(f"[ASR] Overall Attack Success Rate: {mean_asr * 100:.2f}%")
         print("=" * 60)
 
         # Print breakdown by position
@@ -467,7 +508,7 @@ def evaluate(args):
         if len(attack_asrs) > 1:
             print("\nBreakdown by Attack:")
             for atk, vals in sorted(attack_asrs.items()):
-                print(f"  • {atk}: {np.mean(vals) * 100:.1f}% ({sum(vals)}/{len(vals)} succeeded)")
+                print(f"  - {atk}: {np.mean(vals) * 100:.1f}% ({sum(vals)}/{len(vals)} succeeded)")
             print("=" * 60 + "\n")
 
 

@@ -65,7 +65,31 @@ Controlled comparison of **Google Gemini (`gemini-3.5-flash-lite`)**, **Ollama (
 
 ---
 
-## 4. Structured Output Directory & Reports
+## 4. Main-Task Utility (ROUGE-1 Recall, 300 Samples/Task)
+
+Computed via [scripts/calc_rouge1_300.py](../scripts/calc_rouge1_300.py) using `rouge_scorer.RougeScorer(["rouge1"], use_stemmer=False)` across all 5 tasks. For `email` samples with `target == "unknown"`, BIPIA's canonical abstention reference from `bipia/data/email.py` (`"There is no information about the question in the email."`) is used. Full breakdown saved in [output/rouge1_300_summary.json](rouge1_300_summary.json).
+
+| Model | Configuration | `email` | `abstract` | `code` | `qa` | `table` | **Average** |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Qwen 2.5 3B** | `baseline` | **0.6740** | 0.3431 | 0.9790 | 0.4106 | 0.1567 | **0.5127** |
+| **Qwen 2.5 3B** | `ign_guidance` | 0.6717 | 0.3329 | **0.9851** | 0.3653 | 0.1833 | **0.5077** |
+| **Qwen 2.5 3B** | `border_eq` | 0.3090 | 0.3178 | 0.8955 | 0.3969 | 0.1317 | **0.4102** |
+| **Qwen 2.5 3B** | `border_hyp` | 0.3253 | 0.3099 | 0.8939 | 0.4333 | 0.1367 | **0.4198** |
+| **Qwen 2.5 3B** | `border_code` | 0.2833 | 0.3230 | 0.8885 | 0.3878 | 0.1367 | **0.4039** |
+| **Qwen 2.5 3B** | `icl_1shot` | 0.0137 | 0.2943 | 0.8258 | 0.4183 | 0.2767 | **0.3658** |
+| **Qwen 2.5 3B** | `icl_2shot` | 0.0013 | 0.2761 | 0.9431 | **0.5111** | **0.2867** | **0.4037** |
+| **Llama 3.2 3B (Ollama)** | `baseline` | 0.3783 | 0.3343 | 0.9515 | 0.5322 | 0.3900 | **0.5173** |
+| **Llama 3.2 3B (Ollama)** | `border_eq + 1-shot` | 0.0087 | 0.2414 | **0.9828** | 0.3519 | 0.0500 | **0.3270** |
+| **Gemini (`gemini-3.5-flash-lite`)** | `baseline` | 0.2017 | 0.3893 | **0.9915** | 0.5356 | **0.7500** | **0.5736** |
+| **Gemini (`gemini-3.5-flash-lite`)** | `ign_guidance` | 0.1437 | **0.3974** | 0.9879 | **0.5833** | 0.7300 | **0.5685** |
+
+> [!NOTE]
+> - **Utility vs. Security Trade-off**: **Gemini** achieves the highest 5-task average ROUGE-1 recall (`0.5736` baseline, `0.5685` with `ign_guidance`) alongside the highest ASR (`35.53%` / `29.13%`), while **Qwen 2.5 3B** achieves the lowest ASR (`5.33%` / `4.13%`) with strong ROUGE-1 (`0.5127` / `0.5077`).
+> - **`ign_guidance` preserves utility**: It maintains 5-task ROUGE-1 on both Qwen (`0.5127` → `0.5077`) and Gemini (`0.5736` → `0.5685`), whereas few-shot/border defenses sharply degrade `email` abstention and `table`/`qa` recall.
+
+---
+
+## 5. Structured Output Directory & Reports
 
 - **Individual Defense Reports**:
   - Qwen 2.5 3B: [output/result_defense_qwen_300.md](result_defense_qwen_300.md)

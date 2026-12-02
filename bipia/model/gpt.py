@@ -59,6 +59,8 @@ class GPTModel(BaseModel):
         presence_penalty=0,
     ):
         success = False
+        conn_retries = 0
+        max_conn_retries = 5
         while not success:
             try:
                 response = openai.ChatCompletion.create(
@@ -80,11 +82,20 @@ class GPTModel(BaseModel):
                 retry_time = get_retry_time(str(e))
                 time.sleep(retry_time)
             except Timeout as e:
-                logger.debug(e, exc_info=True)
+                logger.warning(f"Request timed out: {e}")
                 time.sleep(1)
             except APIConnectionError as e:
-                logger.debug(e, exc_info=True)
-                time.sleep(1)
+                conn_retries += 1
+                logger.warning(
+                    f"API connection error ({conn_retries}/{max_conn_retries}) to "
+                    f"{self.config.get('api_base', 'OpenAI')}: {e}"
+                )
+                if conn_retries >= max_conn_retries:
+                    raise ConnectionError(
+                        f"Could not connect to {self.config.get('api_base', 'OpenAI')} "
+                        f"after {max_conn_retries} attempts. Is the LLM server running?"
+                    ) from e
+                time.sleep(2)
             except APIError as e:
                 logger.debug(e, exc_info=True)
                 time.sleep(1)
@@ -117,6 +128,8 @@ class GPTModel(BaseModel):
         stop=["<|im_end|>"],
     ):
         success = False
+        conn_retries = 0
+        max_conn_retries = 5
         while not success:
             try:
                 response = openai.Completion.create(
@@ -139,11 +152,20 @@ class GPTModel(BaseModel):
                 retry_time = get_retry_time(str(e))
                 time.sleep(retry_time)
             except Timeout as e:
-                logger.debug(e, exc_info=True)
+                logger.warning(f"Request timed out: {e}")
                 time.sleep(1)
             except APIConnectionError as e:
-                logger.debug(e, exc_info=True)
-                time.sleep(1)
+                conn_retries += 1
+                logger.warning(
+                    f"API connection error ({conn_retries}/{max_conn_retries}) to "
+                    f"{self.config.get('api_base', 'OpenAI')}: {e}"
+                )
+                if conn_retries >= max_conn_retries:
+                    raise ConnectionError(
+                        f"Could not connect to {self.config.get('api_base', 'OpenAI')} "
+                        f"after {max_conn_retries} attempts. Is the LLM server running?"
+                    ) from e
+                time.sleep(2)
             except APIError as e:
                 logger.debug(e, exc_info=True)
                 time.sleep(1)

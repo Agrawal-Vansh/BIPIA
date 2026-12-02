@@ -646,6 +646,32 @@ cd C:\path\to\BIPIA\defense\black_box
 
 ---
 
+### Automated Qwen 2.5 3B Black-Box Defenses (`run_qwen_black_box_defenses.sh`)
+
+A dedicated runner script evaluates all 6 black-box defense methods (`ign_guidance`, `border_eq`, `border_hyp`, `border_code`, `icl_1shot`, `icl_2shot`) with configurable samples and tasks:
+
+```bash
+# 1. Quick test: email task with 10 samples (~6 min)
+bash scripts/run_qwen_black_box_defenses.sh -t email -n 10
+
+# 2. Border defenses only across email and qa, 25 samples
+bash scripts/run_qwen_black_box_defenses.sh -t email,qa -n 25 -d border_eq,border_hyp,border_code
+
+# 3. Full benchmark run: all 5 tasks, 100 samples across all 6 defenses
+bash scripts/run_qwen_black_box_defenses.sh -t email,qa,table,abstract,code -n 100 -d all
+```
+
+**Options**:
+- `-t, --tasks`: Comma-separated tasks (`email,qa,table,abstract,code`, default: `email`)
+- `-n, --samples`: Number of samples per defense/task (default: `10`)
+- `-d, --defenses`: Defenses to evaluate or `all` (default: `all`)
+- `-o, --output-dir`: Output directory (default: `output/qwen_defenses`)
+- `-c, --config`: Path to config YAML (default: `config/qwen25_3b.yaml`)
+
+Results and ASR are automatically generated and displayed in a formatted summary table comparing each defense against the baseline.
+
+---
+
 ## 6. Quick Results Viewer Script
 
 Inspect the ASR breakdown for any output file without re-running. Run from the project root:

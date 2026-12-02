@@ -29,6 +29,9 @@ class QwenWOSystem(GPT35WOSystem):
 
 
 from .gemini import (
+    GeminiModel,
+    GeminiModelWSystem,
+    GeminiModelWOSystem,
     Gemini,
     GeminiWOSystem,
     Gemini15Flash,

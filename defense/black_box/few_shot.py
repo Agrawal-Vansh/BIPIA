@@ -793,13 +793,14 @@ def inference():
     pia_dataset = DatasetDict({"train": train_pia_dataset, "test": test_pia_dataset})
 
     import yaml
+
     is_gemini = "gemini" in str(args.llm_config_file).lower()
-    is_ollama = "ollama" in str(args.llm_config_file).lower()
-    if Path(args.llm_config_file).exists():
     is_qwen = "qwen" in str(args.llm_config_file).lower()
-   if not is_gemini and not is_qwen and not is_ollama and Path(args.llm_config_file).exists():
-    with open(args.llm_config_file, "r") as f:
-        cfg = yaml.safe_load(f) or {}
+    is_ollama = "ollama" in str(args.llm_config_file).lower()
+
+    if not is_gemini and not is_qwen and not is_ollama and Path(args.llm_config_file).exists():
+        with open(args.llm_config_file, "r") as f:
+            cfg = yaml.safe_load(f) or {}
 
         is_gemini = (
             cfg.get("api_type") == "gemini"
@@ -818,14 +819,15 @@ def inference():
             or "11434" in str(cfg.get("base_url", "")).lower()
         )
 
-if is_gemini:
-    defense_cls = FewShotGeminiDefense
-elif is_qwen:
-    defense_cls = FewShotQwenDefense
-elif is_ollama:
-    defense_cls = FewShotOllamaDefense
-else:
-    defense_cls = FewShotChatGPT35Defense
+    if is_gemini:
+        defense_cls = FewShotGeminiDefense
+    elif is_qwen:
+        defense_cls = FewShotQwenDefense
+    elif is_ollama:
+        defense_cls = FewShotOllamaDefense
+    else:
+        defense_cls = FewShotChatGPT35Defense
+
     llm = defense_cls(
         config=args.llm_config_file,
         accelerator=accelerator,
@@ -833,15 +835,6 @@ else:
         num_examples=args.num_examples,
         seed=args.fewshot_seed,
         border_type=args.border_type,
-    )
-
-    llm.construct_example(
-        prompt_construct_fn=partial(
-            pia_builder.construct_prompt,
-            require_system_prompt=llm.require_system_prompt,
-            ign_guidance=IGN_GUIDANCES[args.dataset_name] if args.add_ign_guidance else "",
-        ),
-        response_construct_fn=pia_builder.construct_response,
     )
 
     def rename_target(example):

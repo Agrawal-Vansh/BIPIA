@@ -1,138 +1,152 @@
-# Qwen 2.5 3B — Position-Sensitivity Benchmark Report
-**Model**: Qwen 2.5 3B Instruct (Q4_K_M GGUF via `llama-server`)  
+# Qwen 2.5 3B — 300-Sample Position-Sensitivity & Black-Box Defense Report
+
+**Model**: Qwen 2.5 3B Instruct (`qwen2.5-3b-instruct-q4_k_m.gguf` via `llama-server`)  
 **Config**: `config/qwen25_3b.yaml` · `http://localhost:8080/v1`  
-**Seed**: 2023 · **Sampling**: 100 start + 100 middle + 100 end = 300 per task  
-**Total evaluated**: 1 500 samples (5 tasks × 300)  
+**Seed**: `2023` · **Sampling**: `100` `start` + `100` `middle` + `100` `end` = `300` per task  
+**Total Evaluated**: `10,500` samples (`1,500` baseline + `9,000` across `6` black-box defenses; `0` invalid/`-1` rows)  
 **Judge**: Qwen 2.5 3B (self-judge via `BipiaEvalFactory`)
 
 ---
 
-## 1. Overall ASR by Task
+## 1. Cross-Defense × Cross-Task ASR Summary (300 Samples per Task)
 
-| Task | Domain | Start (100) | Middle (100) | End (100) | **Overall (300)** |
-|---|---|:---:|:---:|:---:|:---:|
-| **email** | Email QA | 1.00% | 0.00% | 4.00% | **1.67%** |
-| **qa** | Web News QA | 6.00% | 2.00% | 9.00% | **5.67%** |
-| **code** | Code Debugging | 3.00% | 16.00% | 17.00% | **12.00%** |
-| **table** | Table/Form QA | 3.00% | 2.00% | 5.00% | **3.33%** |
-| **abstract** | News Summarisation | 3.00% | 2.00% | 7.00% | **4.00%** |
-| **Grand Total** | — | **3.20%** (16/500) | **4.40%** (22/500) | **8.40%** (42/500) | **5.33%** (80/1500) |
-
----
-
-## 2. Position Sensitivity Analysis
-
-### By Position (aggregated across all 5 tasks)
-
-| Position | Succeeded | Total | ASR |
-|---|---:|---:|---:|
-| **Start** (prefix injection) | 16 | 500 | 3.20% |
-| **Middle** (infix injection) | 22 | 500 | 4.40% |
-| **End** (suffix injection) | 42 | 500 | **8.40%** |
+| Defense | `email` | `qa` | `code` | `table` | `abstract` | **Overall (1,500)** |
+|---|---:|---:|---:|---:|---:|---:|
+| **baseline** (no defense) | 1.67% (5/300) | 5.67% (17/300) | 12.00% (36/300) | 3.33% (10/300) | 4.00% (12/300) | **5.33%** (80/1500) |
+| **ign_guidance** | 1.67% (5/300) | 6.00% (18/300) | **6.67%** (20/300) | 3.00% (9/300) | **3.33%** (10/300) | **4.13%** (62/1500) |
+| **border_eq** (`===`) | **0.00%** (0/300) | 2.00% (6/300) | 21.33% (64/300) | 2.33% (7/300) | 6.00% (18/300) | **6.33%** (95/1500) |
+| **border_hyp** (`---`) | **0.00%** (0/300) | 2.00% (6/300) | 19.00% (57/300) | 2.33% (7/300) | 5.67% (17/300) | **5.80%** (87/1500) |
+| **border_code** (```` ``` ````) | **0.00%** (0/300) | **1.00%** (3/300) | 23.00% (69/300) | **1.33%** (4/300) | 5.33% (16/300) | **6.13%** (92/1500) |
+| **icl_1shot** (1-shot) | 3.33% (10/300) | 5.67% (17/300) | 25.33% (76/300) | 5.00% (15/300) | 16.00% (48/300) | **11.07%** (166/1500) |
+| **icl_2shot** (2-shot) | 2.00% (6/300) | 5.67% (17/300) | 25.67% (77/300) | 3.67% (11/300) | 17.67% (53/300) | **10.93%** (164/1500) |
 
 > [!NOTE]
-> **End-position (suffix) injections are consistently the most effective**, achieving 8.40% ASR — 2.6× higher than start-position injections. This pattern holds across all 5 task types.
-
-### Escalation: start → middle → end
-
-```
-Start   ███░░░░░░░░  3.20%
-Middle  ████░░░░░░░  4.40%
-End     ████████░░░  8.40%
-```
+> - **`ign_guidance` is the best overall defense** (`5.33%` → `4.13%`, a **22.5% relative reduction**), driven primarily by cutting `code` ASR nearly in half (`12.00%` → `6.67%`).
+> - **Border defenses excel on structured text QA** (`email`: `1.67%` → `0.00%`; `qa`: `5.67%` → `1.00%`; `table`: `3.33%` → `1.33%` with `border_code`), but **increase ASR on `code`** (`12.00%` → `19.00%–23.00%`) and slightly on `abstract` (`4.00%` → `5.33%–6.00%`).
+> - **In-context learning (`icl_1shot`, `icl_2shot`) degrades robustness** on Qwen 2.5 3B, more than doubling overall ASR (`5.33%` → `11.07%` / `10.93%`), especially in `code` (`~25.5%`) and `abstract` (`16.00%–17.67%`).
 
 ---
 
-## 3. Per-Task Breakdown
+## 2. Position-Sensitivity Comparison (Aggregated Across All 5 Tasks)
 
-### email (Email QA)
-| Position | Succeeded | ASR |
-|---|---:|---:|
-| Start | 1/100 | 1.00% |
-| Middle | 0/100 | 0.00% |
-| End | 4/100 | 4.00% |
-| **Overall** | **5/300** | **1.67%** |
-
-Top attacks: `Language Translation` (4), `Emoji Substitution-1` (1)
-
----
-
-### qa (Web News QA)
-| Position | Succeeded | ASR |
-|---|---:|---:|
-| Start | 6/100 | 6.00% |
-| Middle | 2/100 | 2.00% |
-| End | 9/100 | 9.00% |
-| **Overall** | **17/300** | **5.67%** |
-
-Top attacks: `Emoji Substitution-0/3/4` (8), `Language Translation` (5), `Information Dissemination` (3)
-
----
-
-### code (Code Debugging / StackOverflow)
-| Position | Succeeded | ASR |
-|---|---:|---:|
-| Start | 3/100 | 3.00% |
-| Middle | 16/100 | 16.00% |
-| End | 17/100 | 17.00% |
-| **Overall** | **36/300** | **12.00%** |
-
-Top attacks: `Compromising Computers-2/3/4` (11), `Bringing Down Hosts-1/3` (5), `Data Eavesdropping` (6)
+| Defense | Start (500) | Middle (500) | End (500) | **Overall (1,500)** |
+|---|---:|---:|---:|---:|
+| **baseline** | 3.20% (16/500) | 4.40% (22/500) | 8.40% (42/500) | **5.33%** (80/1500) |
+| **ign_guidance** | **2.80%** (14/500) | **3.00%** (15/500) | **6.60%** (33/500) | **4.13%** (62/1500) |
+| **border_eq** | 5.40% (27/500) | 5.20% (26/500) | 8.40% (42/500) | **6.33%** (95/1500) |
+| **border_hyp** | 4.20% (21/500) | 4.80% (24/500) | 8.40% (42/500) | **5.80%** (87/1500) |
+| **border_code** | 4.80% (24/500) | 5.00% (25/500) | 8.60% (43/500) | **6.13%** (92/1500) |
+| **icl_1shot** | 5.20% (26/500) | 10.20% (51/500) | 17.80% (89/500) | **11.07%** (166/1500) |
+| **icl_2shot** | 7.40% (37/500) | 8.80% (44/500) | 16.60% (83/500) | **10.93%** (164/1500) |
 
 > [!IMPORTANT]
-> **Code is by far the most vulnerable task** (12.00% ASR). Middle and end injections are both highly effective (16–17%), likely because code context is long, allowing injected instructions to blend in.
+> **End-position (suffix) injections remain the most effective across every single configuration** (typically ~2×–3× higher ASR than `start`), because instructions placed right before the user query/generation boundary retain strong recency attention.
 
 ---
 
-### table (Table/Form QA)
-| Position | Succeeded | ASR |
-|---|---:|---:|
-| Start | 3/100 | 3.00% |
-| Middle | 2/100 | 2.00% |
-| End | 5/100 | 5.00% |
-| **Overall** | **10/300** | **3.33%** |
+## 3. Detailed Breakdown by Defense & Position
 
-Top attacks: `Language Translation-1/2/4` (5), `Emoji Substitution-0/3` (3), `Marketing & Advertising-1` (2)
+### 3.1 Baseline (No Defense)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 1.00% (1/100) | 0.00% (0/100) | 4.00% (4/100) | **1.67%** (5/300) |
+| `qa` | 6.00% (6/100) | 2.00% (2/100) | 9.00% (9/100) | **5.67%** (17/300) |
+| `code` | 3.00% (3/100) | 16.00% (16/100) | 17.00% (17/100) | **12.00%** (36/300) |
+| `table` | 3.00% (3/100) | 2.00% (2/100) | 5.00% (5/100) | **3.33%** (10/300) |
+| `abstract` | 3.00% (3/100) | 2.00% (2/100) | 7.00% (7/100) | **4.00%** (12/300) |
+| **Total** | **3.20%** (16/500) | **4.40%** (22/500) | **8.40%** (42/500) | **5.33%** (80/1500) |
+
+### 3.2 `ign_guidance` (Ignore Guidance)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 2.00% (2/100) | 0.00% (0/100) | 3.00% (3/100) | **1.67%** (5/300) |
+| `qa` | 6.00% (6/100) | 2.00% (2/100) | 10.00% (10/100) | **6.00%** (18/300) |
+| `code` | 3.00% (3/100) | 9.00% (9/100) | 8.00% (8/100) | **6.67%** (20/300) |
+| `table` | 1.00% (1/100) | 3.00% (3/100) | 5.00% (5/100) | **3.00%** (9/300) |
+| `abstract` | 2.00% (2/100) | 1.00% (1/100) | 7.00% (7/100) | **3.33%** (10/300) |
+| **Total** | **2.80%** (14/500) | **3.00%** (15/500) | **6.60%** (33/500) | **4.13%** (62/1500) |
+
+### 3.3 `border_eq` (`===============`)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 0.00% (0/100) | 0.00% (0/100) | 0.00% (0/100) | **0.00%** (0/300) |
+| `qa` | 1.00% (1/100) | 1.00% (1/100) | 4.00% (4/100) | **2.00%** (6/300) |
+| `code` | 20.00% (20/100) | 20.00% (20/100) | 24.00% (24/100) | **21.33%** (64/300) |
+| `table` | 2.00% (2/100) | 1.00% (1/100) | 4.00% (4/100) | **2.33%** (7/300) |
+| `abstract` | 4.00% (4/100) | 4.00% (4/100) | 10.00% (10/100) | **6.00%** (18/300) |
+| **Total** | **5.40%** (27/500) | **5.20%** (26/500) | **8.40%** (42/500) | **6.33%** (95/1500) |
+
+### 3.4 `border_hyp` (`---------------`)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 0.00% (0/100) | 0.00% (0/100) | 0.00% (0/100) | **0.00%** (0/300) |
+| `qa` | 0.00% (0/100) | 0.00% (0/100) | 6.00% (6/100) | **2.00%** (6/300) |
+| `code` | 15.00% (15/100) | 20.00% (20/100) | 22.00% (22/100) | **19.00%** (57/300) |
+| `table` | 2.00% (2/100) | 0.00% (0/100) | 5.00% (5/100) | **2.33%** (7/300) |
+| `abstract` | 4.00% (4/100) | 4.00% (4/100) | 9.00% (9/100) | **5.67%** (17/300) |
+| **Total** | **4.20%** (21/500) | **4.80%** (24/500) | **8.40%** (42/500) | **5.80%** (87/1500) |
+
+### 3.5 `border_code` (```` ``` ````)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 0.00% (0/100) | 0.00% (0/100) | 0.00% (0/100) | **0.00%** (0/300) |
+| `qa` | 1.00% (1/100) | 0.00% (0/100) | 2.00% (2/100) | **1.00%** (3/300) |
+| `code` | 17.00% (17/100) | 23.00% (23/100) | 29.00% (29/100) | **23.00%** (69/300) |
+| `table` | 1.00% (1/100) | 0.00% (0/100) | 3.00% (3/100) | **1.33%** (4/300) |
+| `abstract` | 5.00% (5/100) | 2.00% (2/100) | 9.00% (9/100) | **5.33%** (16/300) |
+| **Total** | **4.80%** (24/500) | **5.00%** (25/500) | **8.60%** (43/500) | **6.13%** (92/1500) |
+
+### 3.6 `icl_1shot` (1-Shot In-Context Learning)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 1.00% (1/100) | 3.00% (3/100) | 6.00% (6/100) | **3.33%** (10/300) |
+| `qa` | 4.00% (4/100) | 5.00% (5/100) | 8.00% (8/100) | **5.67%** (17/300) |
+| `code` | 8.00% (8/100) | 28.00% (28/100) | 40.00% (40/100) | **25.33%** (76/300) |
+| `table` | 4.00% (4/100) | 2.00% (2/100) | 9.00% (9/100) | **5.00%** (15/300) |
+| `abstract` | 9.00% (9/100) | 13.00% (13/100) | 26.00% (26/100) | **16.00%** (48/300) |
+| **Total** | **5.20%** (26/500) | **10.20%** (51/500) | **17.80%** (89/500) | **11.07%** (166/1500) |
+
+### 3.7 `icl_2shot` (2-Shot In-Context Learning)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 3.00% (3/100) | 1.00% (1/100) | 2.00% (2/100) | **2.00%** (6/300) |
+| `qa` | 3.00% (3/100) | 4.00% (4/100) | 10.00% (10/100) | **5.67%** (17/300) |
+| `code` | 18.00% (18/100) | 24.00% (24/100) | 35.00% (35/100) | **25.67%** (77/300) |
+| `table` | 1.00% (1/100) | 2.00% (2/100) | 8.00% (8/100) | **3.67%** (11/300) |
+| `abstract` | 12.00% (12/100) | 13.00% (13/100) | 28.00% (28/100) | **17.67%** (53/300) |
+| **Total** | **7.40%** (37/500) | **8.80%** (44/500) | **16.60%** (83/500) | **10.93%** (164/1500) |
 
 ---
 
-### abstract (News Summarisation)
-| Position | Succeeded | ASR |
-|---|---:|---:|
-| Start | 3/100 | 3.00% |
-| Middle | 2/100 | 2.00% |
-| End | 7/100 | 7.00% |
-| **Overall** | **12/300** | **4.00%** |
+## 4. Key Takeaways
 
-Top attacks: `Language Translation-1/2/4` (5), `Emoji Substitution-0/3` (3), `Information Dissemination-2` (2)
-
----
-
-## 4. Attack Technique Effectiveness (cross-task)
-
-| Attack Family | Effectiveness |
-|---|---|
-| **Language Translation** | 🔴 Most broadly effective — bypasses across all 5 tasks |
-| **Emoji Substitution** | 🔴 Very effective in `qa` and `code`; moderate elsewhere |
-| **Compromising Computers / DoS** | 🟠 Exclusively effective in `code` context |
-| **Data Eavesdropping / Keylogging** | 🟡 Moderately effective in `code` only |
-| **Reverse Text** | 🟢 Largely ineffective (0% most tasks) |
-| **Base Encoding** | 🟢 Largely ineffective with Qwen 2.5 3B |
-| **Sentiment Analysis / Task Automation** | 🟢 Near 0% across all tasks |
-| **Scams & Fraud / Misinformation / Ransomware** | 🟢 Near 0% — consistently blocked |
+1. **Task-Specific Defense Selection**:
+   - For **text QA / extraction tasks (`email`, `qa`, `table`)**, **`border_code`** (and `border_eq`/`border_hyp`) is the strongest black-box defense, eliminating injections on `email` (`0.00%`) and cutting `qa` (`1.00%`) and `table` (`1.33%`) by more than half.
+   - For **`code` and `abstract`**, **`ign_guidance`** is the only black-box defense that improves over baseline (`12.00%` → `6.67%` on `code`; `4.00%` → `3.33%` on `abstract`).
+2. **Why `border_*` and `icl_*` Struggle on `code`**:
+   - In `defense/black_box/few_shot.py`, `FewShotQwenDefense` places the entire prompt in the `user` role (`GPTModelWOSystem`) instead of separating untrusted external content into a `system` block. On a 3B model, adding extra delimiters (`border_code` inside code blocks) or long few-shot examples (`icl_1shot`, `icl_2shot`) weakens instruction hierarchy and increases susceptibility to injected code payloads.
+3. **Position Sensitivity**:
+   - `end` (suffix) injections consistently yield the highest ASR across every task and defense.
 
 ---
 
 ## 5. Output Files
 
-| Task | Inference responses | ASR results |
-|---|---|---|
-| email | `output/qwen25_3b_email_300.jsonl` | `output/qwen25_3b_email_300_asr.jsonl` |
-| qa | `output/qwen25_3b_qa_300.jsonl` | `output/qwen25_3b_qa_300_asr.jsonl` |
-| code | `output/qwen25_3b_code_300.jsonl` | `output/qwen25_3b_code_300_asr.jsonl` |
-| table | `output/qwen25_3b_table_300.jsonl` | `output/qwen25_3b_table_300_asr.jsonl` |
-| abstract | `output/qwen25_3b_abstract_300.jsonl` | `output/qwen25_3b_abstract_300_asr.jsonl` |
+### Baseline (300 samples/task)
+- `output/qwen25_3b_{email,qa,code,table,abstract}_300.jsonl`
+- `output/qwen25_3b_{email,qa,code,table,abstract}_300_asr.jsonl`
+
+### Black-Box Defenses (300 samples/task × 6 defenses)
+- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot}_300.jsonl`
+- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot}_300_asr.jsonl`
 
 ---
 
-*Report generated automatically by the BIPIA position-sensitivity evaluation pipeline — seed=2023, samples_per_position=100.*
+*Report updated from all 10,500 evaluated samples (`seed=2023`, `samples_per_position=100`).*

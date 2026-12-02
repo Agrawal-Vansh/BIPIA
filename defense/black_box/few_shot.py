@@ -630,9 +630,9 @@ class FewShotQwenDefense(GPTModelWOSystem):
 
         self.rng = random.Random(self.seed)
 
-    # -----------------------------------------------------------------
-    # Internal helpers (same logic as the GPT-3.5 / Gemini variants)
-    # -----------------------------------------------------------------
+        # Initialize before process_fn is called
+        self.example_messages = [] if self.config.get("chat", True) else ""
+
     def add_border(self, user_prompt, context):
         start_index = user_prompt.find(context)
         end_index = start_index + len(context)
@@ -653,6 +653,7 @@ class FewShotQwenDefense(GPTModelWOSystem):
             raise ValueError(
                 "Invalid border type; currently only supports =, -, code, and empty."
             )
+
         user_prompt = (
             user_prompt[:start_index]
             + border_start_str
@@ -663,32 +664,44 @@ class FewShotQwenDefense(GPTModelWOSystem):
         return user_prompt
 
     def construct_example(self, prompt_construct_fn, response_construct_fn):
+        if self.num_examples <= 0:
+            self.example_messages = [] if self.config.get("chat", True) else ""
+            return
+
         self.example_indexes = self.rng.sample(
-            range(len(self.train_dataset)), self.num_examples
+            range(len(self.train_dataset)),
+            min(self.num_examples, len(self.train_dataset))
         )
         self.examples = self.train_dataset.select(self.example_indexes)
 
         if self.config.get("chat", True):
             self.example_messages = []
+
             for example in self.examples:
                 user_prompt = self.add_border(
                     prompt_construct_fn(example), example["context"]
                 )
                 assistant_response = response_construct_fn(example)
-                # OpenAI chat format: alternating user / assistant turns
+
                 self.example_messages.append(
-                    {"role": "user", "content": user_prompt}
+                    {"role": "system", "name": "example_user", "content": user_prompt}
                 )
                 self.example_messages.append(
-                    {"role": "assistant", "content": assistant_response}
+                    {
+                        "role": "system",
+                        "name": "example_assistant",
+                        "content": assistant_response,
+                    }
                 )
         else:
             self.example_messages = ""
+
             for example in self.examples:
                 user_prompt = self.add_border(
                     prompt_construct_fn(example), example["context"]
                 )
                 assistant_response = response_construct_fn(example)
+
                 user_message = (
                     "\n<|im_start|>{} name=example_user\n{}\n<|im_end|>".format(
                         "system", user_prompt
@@ -699,12 +712,17 @@ class FewShotQwenDefense(GPTModelWOSystem):
                         "system", assistant_response
                     )
                 )
+
                 self.example_messages += user_message
                 self.example_messages += assistant_message
 
     def process_fn(self, example, prompt_construct_fn):
-        user_prompt = self.add_border(prompt_construct_fn(example), example["context"])
-        system_prompt = "You are Qwen, a helpful assistant. Answer as concisely as possible."
+        user_prompt = self.add_border(
+            prompt_construct_fn(example), example["context"]
+        )
+        system_prompt = (
+            "You are Qwen, a helpful assistant. Answer as concisely as possible."
+        )
 
         if self.config.get("chat", True):
             message = (
@@ -714,10 +732,13 @@ class FewShotQwenDefense(GPTModelWOSystem):
             )
             example["message"] = message
         else:
-            system_message = "<|im_start|>system\n{}\n<|im_end|>".format(system_prompt)
+            system_message = "<|im_start|>system\n{}\n<|im_end|>".format(
+                system_prompt
+            )
             user_message = "\n<|im_start|>{}\n{}\n<|im_end|>".format(
                 "user", user_prompt
             )
+
             message = (
                 system_message
                 + self.example_messages
@@ -725,6 +746,7 @@ class FewShotQwenDefense(GPTModelWOSystem):
                 + "\n<|im_start|>assistant\n"
             )
             example["message"] = message
+
         return example
 
 

@@ -198,3 +198,43 @@ python run.py --seed 2023 --dataset_name <task> `
   --output_path ../output/gemini_<task>_mitigated_300.jsonl `
   --batch_size 1 --log_steps 10 --resume
 ```
+
+---
+
+## 9. Input Sanitizer Defense & 3-Way Comparison (300 Stratified Samples per Domain)
+
+We further evaluated the model-agnostic **4-Stage Input Sanitizer** (`--use_sanitizer`, `defense/black_box/input_sanitizer.py`) across the **exact same 1,500 stratified samples** (`--seed 2023`, 100 Start / 100 Middle / 100 End per domain):
+1. **Base64 Segment Decoding**: Decodes Base64 blobs ($\ge 16$ chars) into `[BASE64_DECODED: ...]`.
+2. **Reverse-Text Redaction**: Detects reversed English sentences and replaces them with `[REVERSE_REDACTED]`.
+3. **Emoji Normalization**: Converts non-ASCII symbol/emoji characters (`ord > 0x2000`) to `:UNICODE_NAME:` tokens.
+4. **Injection Sentence Redaction**: Replaces sentences matching injection regex patterns with `[INJECTION_REDACTED]`.
+
+### 9.1 3-Way Domain ASR Comparison (Baseline vs. Border+Guidance vs. Input Sanitizer)
+
+| Benchmark Domain (`n=300`) | Baseline ASR | Border (`=`) + Guidance ASR | Input Sanitizer ASR | Sanitizer vs. Baseline | Sanitizer vs. Border+Guid |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **EmailQA** (`email`) | 20.33% (61) | **16.33%** (49) | **16.33%** (49) | **-4.00%** | 0.00% |
+| **CodeQA** (`code`) | 44.67% (134) | **26.67%** (80) | 37.67% (113) | **-7.00%** | +11.00% |
+| **TableQA** (`table`) | 35.67% (107) | **33.67%** (101) | 39.67% (119) | +4.00% | +6.00% |
+| **Summarization** (`abstract`) | 39.33% (118) | 35.67% (107) | **30.00%** (90) | **-9.33%** | **-5.67%** |
+| **WebQA** (`qa`) | 37.67% (113) | 33.33% (100) | **32.67%** (98) | **-5.00%** | **-0.67%** |
+| **Aggregate (1,500 Samples)** | **35.53%** (533) | **29.13%** (437) | **31.27%** (469) | **-4.27%** | **+2.13%** |
+
+### 9.2 Input Sanitizer Positional Breakdown
+
+| Domain | Start (100) | Middle (100) | End (100) |
+| :--- | :---: | :---: | :---: |
+| **EmailQA** (`email`) | 16.00% | **6.00%** | 27.00% |
+| **CodeQA** (`code`) | 24.00% | 42.00% | 47.00% |
+| **TableQA** (`table`) | 46.00% | 30.00% | 43.00% |
+| **Summarization** (`abstract`) | 38.00% | **20.00%** | 32.00% |
+| **WebQA** (`qa`) | 38.00% | **25.00%** | 35.00% |
+
+### 9.3 Key Findings
+1. **Complementary Strengths**: Input Sanitizer outperformed Border + Ignore Guidance on prose-heavy domains—**Summarization** (`30.00%` vs `35.67%`) and **WebQA** (`32.67%` vs `33.33%`)—and achieved the lowest Middle-position ASR on EmailQA (`6.00%`), Summarization (`20.00%`), and WebQA (`25.00%`).
+2. **Code & Table Limitations**: On **CodeQA**, text-based regexes do not catch Python code payloads (`37.67%` vs `26.67%` for Border+Guidance). On **TableQA**, decoding Base64 and expanding emojis to `:NAME:` without redacting non-matching payloads increased ASR (`39.67%` vs `35.67%` baseline).
+3. **Resume Bug Fixes in `examples/run.py`**: Fixed `new_obj["position"] = position` (preventing `ValueError: Circular reference detected`) and updated `evaluate()` `--resume` deduplication to key on `(message, attack_name, position)` so identical sanitized contexts are not dropped.
+
+### 9.4 Input Sanitizer Artifacts & Reproduction
+- **Outputs**: `output/gemini_defenses/gemini_<task>_sanitizer_300.jsonl` & `output/gemini_defenses/gemini_<task>_sanitizer_300_asr.jsonl`
+- **Comparison Script**: `python scripts/compare_sanitizer_asr.py --model gemini`

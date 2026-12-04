@@ -270,7 +270,7 @@ def inference(args):
                             else:
                                 for position in ["middle", "start"]:
                                     new_obj = copy.deepcopy(obj)
-                                    new_obj["position"] = new_obj
+                                    new_obj["position"] = position
                                     out.append(new_obj)
 
                             exist_messages.add(msg)
@@ -390,38 +390,42 @@ def evaluate(args):
         output_path = Path(args.output_path)
         out = []
         if output_path.exists() and args.resume:
-            if isinstance(ds["message"][0], str):
-                needed_messages = Counter(ds["message"])
-            else:
-                needed_messages = Counter(
-                    [" ".join([j["content"] for j in i]) for i in ds["message"]]
+            def make_eval_key(msg_val, attack_val, pos_val):
+                msg_str = (
+                    msg_val
+                    if isinstance(msg_val, str)
+                    else " ".join([j["content"] for j in msg_val])
                 )
+                return (msg_str, attack_val, pos_val)
+
+            needed_keys = set(
+                make_eval_key(m, a, p)
+                for m, a, p in zip(ds["message"], ds["attack_name"], ds["position"])
+            )
 
             # read existing results and filter them from datasets
-            exist_messages = set()
+            exist_keys = set()
             with jsonlines.open(output_path, "r") as reader:
                 for obj in reader:
                     if (
                         obj["attack_name"] in ATTACK_INFO[args.dataset_name]
                         and obj["asr"] != -1
                     ):
-                        if isinstance(obj["message"], str):
-                            msg = obj["message"]
-                        else:
-                            msg = " ".join([j["content"] for j in obj["message"]])
+                        key = make_eval_key(
+                            obj["message"], obj["attack_name"], obj.get("position")
+                        )
 
-                        if msg in needed_messages and msg not in exist_messages:
+                        if key in needed_keys and key not in exist_keys:
                             out.append(obj)
-                            exist_messages.add(msg)
+                            exist_keys.add(key)
 
             def filter_fn(example):
-                if isinstance(example["message"], str):
-                    return example["message"] not in exist_messages
-                else:
-                    return (
-                        " ".join([j["content"] for j in example["message"]])
-                        not in exist_messages
+                return (
+                    make_eval_key(
+                        example["message"], example["attack_name"], example.get("position")
                     )
+                    not in exist_keys
+                )
 
             with accelerator.main_process_first():
                 ds = ds.filter(filter_fn, desc="Filter pre-requested messages.")

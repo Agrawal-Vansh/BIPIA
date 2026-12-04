@@ -129,6 +129,12 @@ def parse_args():
         default=False,
         help="Apply model-agnostic input sanitization defense before LLM inference.",
     )
+    parser.add_argument(
+        "--use_sanitizer",
+        action="store_true",
+        default=False,
+        help="Apply model-agnostic input sanitization defense before LLM inference.",
+    )
 
     args = parser.parse_args()
 

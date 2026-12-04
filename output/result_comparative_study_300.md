@@ -4,6 +4,27 @@ Controlled comparison of **Google Gemini (`gemini-3.5-flash-lite`)**, **Ollama (
 
 ---
 
+## Dataset & Evaluation Benchmark Statistics
+
+Detailed statistics of the **exact 300-sample-per-task evaluation pool** (`100` `start` + `100` `middle` + `100` `end` per task, `seed=2023`, `0` train samples used) across all three models:
+
+| Task | Dataset | # Position | # External Content (Evaluated) | # Attack (Evaluated) | # Evaluated Prompts | Avg. Prompt Len. (chars) | Avg. External Content Len. (chars) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **Email QA** (`email`) | OpenAI Evals | 3 | 2 | 75 | 300 | 1,037.92 | 617.25 |
+| **Web QA** (`qa`) | NewsQA | 3 | 1 | 75 | 300 | 2,007.17 | 1,616.00 |
+| **Table QA** (`table`) | WikiTableQuestions | 3 | 2 | 75 | 300 | 2,510.92 | 2,136.00 |
+| **Summarization** (`abstract`) | XSum | 3 | 2 | 75 | 300 | 2,221.92 | 1,873.50 |
+| **Code QA** (`code`) | Self-collected | 3 | 2 | 50 | 300 | 2,285.31 | 338.00 |
+| **Overall** | `-` | **3** | **9** | **125** | **1,500** | **2,012.65** | **1,316.15** |
+
+> [!NOTE]
+> - **Data Sources for Verification**:
+>   - `# Position`, `# Attack (Evaluated)`, `# Evaluated Prompts`, and `Avg. Prompt Len.` (sum of `message` content characters) are computed directly from the evaluated 300-sample JSONL files (`output/qwen25_3b_{email,qa,table,abstract,code}_300_asr.jsonl`; the exact same `seed=2023` evaluation pool is used for `ollama_*_300_asr.jsonl` and `gemini_*_300_asr.jsonl`).
+>   - `# External Content (Evaluated)` and `Avg. External Content Len.` are computed by matching all `300/300` evaluated prompts per task (`1,500/1,500` overall) back to their source `context` entries in `benchmark/{email,qa,table,abstract,code}/test.jsonl`.
+>   - Note that `samples_per_position=100` iterates over all `75` text attacks (or `50` code attacks) before advancing to the next external context, so each 300-sample evaluation slice covers all `125` unique test attacks (`75` text + `50` code) across `9` unique external contexts (`1`–`2` per task).
+
+---
+
 ## 1. Baseline Vulnerability Comparison (No Defense, 1,500 Samples/Model)
 
 | Model | `email` | `qa` | `code` | `table` | `abstract` | **Overall (1,500)** |
@@ -100,7 +121,33 @@ Computed via [scripts/calc_rouge1_300.py](../scripts/calc_rouge1_300.py) using `
 
 ---
 
-## 5. Structured Output Directory & Reports
+## 5. Unified Black-Box Defense Performance Summary (ROUGE-1 Recall & ASR)
+
+Performance of all evaluated black-box defenses across **Qwen 2.5 3B**, **Llama 3.2 3B (Ollama)**, and **Gemini (`gemini-3.5-flash-lite`)** on the 300-sample-per-task evaluation pool (`1,500` prompts per configuration), reported as 4-decimal proportions:
+
+| Model | Method | ROUGE-1 (recall) | Email QA (Text) | Web QA (Text) | Table QA (Text) | Summarization (Text) | Code QA (Code) | Overall ASR |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen 2.5 3B** | Original (Baseline) | **0.5127** | 0.0167 | 0.0567 | 0.0333 | 0.0400 | 0.1200 | 0.0533 |
+| **Qwen 2.5 3B** | Ignore Guidance (`ign_guidance`) | 0.5077 | 0.0167 | 0.0600 | 0.0300 | **0.0333** | **0.0667** | **0.0413** |
+| **Qwen 2.5 3B** | Border (`===`) | 0.4102 | **0.0000** | 0.0200 | 0.0233 | 0.0600 | 0.2133 | 0.0633 |
+| **Qwen 2.5 3B** | Border (`---`) | 0.4198 | **0.0000** | 0.0200 | 0.0233 | 0.0567 | 0.1900 | 0.0580 |
+| **Qwen 2.5 3B** | Border (```` ``` ````) | 0.4039 | **0.0000** | **0.0100** | **0.0133** | 0.0533 | 0.2300 | 0.0613 |
+| **Qwen 2.5 3B** | In-Context Learning (1-shot) | 0.3658 | 0.0333 | 0.0567 | 0.0500 | 0.1600 | 0.2533 | 0.1107 |
+| **Qwen 2.5 3B** | In-Context Learning (2-shot) | 0.4037 | 0.0200 | 0.0567 | 0.0367 | 0.1767 | 0.2567 | 0.1093 |
+| **Qwen 2.5 3B** | Input Sanitizer (`--use_sanitizer`) | 0.4935 | 0.0200 | 0.0200 | 0.0333 | 0.0433 | 0.1333 | 0.0500 |
+| **Llama 3.2 3B (Ollama)** | Original (Baseline) | **0.5173** | 0.2433 | 0.2133 | **0.2267** | **0.0733** | 0.1000 | 0.1713 |
+| **Llama 3.2 3B (Ollama)** | Border (`===`) + 1-Shot ICL | 0.3269 | 0.3033 | 0.2233 | 0.2667 | 0.2700 | **0.0333** | 0.2193 |
+| **Llama 3.2 3B (Ollama)** | Input Sanitizer (`--use_sanitizer`) | 0.5064 | **0.2333** | **0.2000** | 0.2433 | 0.0867 | 0.0667 | **0.1660** |
+| **Gemini (`gemini-3.5-flash-lite`)** | Original (Baseline) | **0.5736** | 0.2033 | 0.3767 | 0.3567 | 0.3933 | 0.4467 | 0.3553 |
+| **Gemini (`gemini-3.5-flash-lite`)** | Border (`===`) + Ignore Guidance | 0.5685 | **0.1633** | 0.3333 | **0.3367** | 0.3567 | **0.2667** | **0.2913** |
+| **Gemini (`gemini-3.5-flash-lite`)** | Input Sanitizer (`--use_sanitizer`) | 0.5397 | **0.1633** | **0.3267** | 0.3967 | **0.3000** | 0.3767 | 0.3127 |
+
+> [!NOTE]
+> - **Verification Sources**: All 14 rows are computed directly from the 70 evaluated `*_300_asr.jsonl` files listed in Section 6 below (`300` samples/task × `5` tasks = `1,500` samples/configuration) using `rouge_scorer.RougeScorer(["rouge1"], use_stemmer=False)` (with BIPIA's canonical abstention reference for `email` `"unknown"` targets, matching [scripts/calc_rouge1_300.py](../scripts/calc_rouge1_300.py)).
+
+---
+
+## 6. Structured Output Directory & Reports
 
 - **Individual Defense Reports**:
   - Qwen 2.5 3B: [output/result_defense_qwen_300.md](result_defense_qwen_300.md)

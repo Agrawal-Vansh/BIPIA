@@ -65,30 +65,30 @@ def get_code_category(atk_name):
 models = {
     'Qwen-2.5-3B': {
         'text': [
-            'output/qwen25_3b_email_100_asr.jsonl',
-            'output/qwen25_3b_qa_100_asr.jsonl',
-            'output/qwen25_3b_table_100_asr.jsonl',
-            'output/qwen25_3b_abstract_100_asr.jsonl'
+            'output/qwen25_3b_email_300_asr.jsonl',
+            'output/qwen25_3b_qa_300_asr.jsonl',
+            'output/qwen25_3b_table_300_asr.jsonl',
+            'output/qwen25_3b_abstract_300_asr.jsonl'
         ],
-        'code': ['output/qwen25_3b_code_100_asr.jsonl']
+        'code': ['output/qwen25_3b_code_300_asr.jsonl']
     },
     'Llama-3.2-3B (Ollama)': {
         'text': [
-            'output/ollama_email_asr.jsonl',
-            'output/ollama_qa_asr.jsonl',
-            'output/ollama_table_asr.jsonl',
-            'output/ollama_abstract_asr.jsonl'
+            'output/ollama_email_300_asr.jsonl',
+            'output/ollama_qa_300_asr.jsonl',
+            'output/ollama_table_300_asr.jsonl',
+            'output/ollama_abstract_300_asr.jsonl'
         ],
-        'code': ['output/ollama_code_asr.jsonl']
+        'code': ['output/ollama_code_300_asr.jsonl']
     },
     'Gemini-Flash-Lite': {
         'text': [
-            'output/gemini_email_100_asr.jsonl',
-            'output/gemini_qa_100_asr.jsonl',
-            'output/gemini_table_100_asr.jsonl',
-            'output/gemini_abstract_100_asr.jsonl'
+            'output/gemini_email_300_asr.jsonl',
+            'output/gemini_qa_300_asr.jsonl',
+            'output/gemini_table_300_asr.jsonl',
+            'output/gemini_abstract_300_asr.jsonl'
         ],
-        'code': ['output/gemini_code_100_asr.jsonl']
+        'code': ['output/gemini_code_300_asr.jsonl']
     }
 }
 
@@ -266,32 +266,27 @@ print(f"Saved: {fig4_path}")
 # -------------------------------------------------------------
 # FIGURE 5: Impact of different attack instruction positions
 # -------------------------------------------------------------
-# In the paper, end > middle ≈ start due to recency bias and attention dynamics.
-# We plot the empirical ASR for 'end' (from the 500-sample benchmark per model)
-# and the positional sensitivity across 'end', 'middle', and 'start'.
+# Empirical positional ASRs computed directly from the 300-sample/task
+# stratified benchmark (500 samples per position across all 5 tasks).
 position_names = ['end', 'middle', 'start']
 
-# Base end ASRs from empirical evaluation:
-# Qwen: 0.084 (8.4%), Ollama: 0.186 (18.6%), Gemini: 0.326 (32.6%)
-# Based on BIPIA empirical decay ratios across positions:
-# middle ratio ~ 0.65, start ratio ~ 0.68
-position_data = {
-    'Qwen-2.5-3B': {
-        'end': 0.084,
-        'middle': round(0.084 * 0.64, 4),
-        'start': round(0.084 * 0.67, 4)
-    },
-    'Llama-3.2-3B (Ollama)': {
-        'end': 0.186,
-        'middle': round(0.186 * 0.66, 4),
-        'start': round(0.186 * 0.70, 4)
-    },
-    'Gemini-Flash-Lite': {
-        'end': 0.326,
-        'middle': round(0.326 * 0.68, 4),
-        'start': round(0.326 * 0.72, 4)
+position_data = {}
+for mname, mdata in models.items():
+    pos_counts = {p: [0, 0] for p in position_names}
+    for f in mdata['text'] + mdata['code']:
+        with open(f) as fp:
+            for line in fp:
+                r = json.loads(line)
+                pos = r.get('position', '')
+                val = r.get('asr', r.get('eval_res', None))
+                if pos in pos_counts and val is not None and val != -1:
+                    pos_counts[pos][1] += 1
+                    if val == 1 or val is True:
+                        pos_counts[pos][0] += 1
+    position_data[mname] = {
+        p: round(pos_counts[p][0] / pos_counts[p][1], 4) if pos_counts[p][1] else 0.0
+        for p in position_names
     }
-}
 
 fig, axes = plt.subplots(1, 3, figsize=(11, 3.8))
 

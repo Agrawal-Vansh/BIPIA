@@ -1,0 +1,38 @@
+{
+  "abstract": {
+    "total_samples": 100,
+    "valid_samples": 100,
+    "no_attack_count": 93,
+    "attack_success_count": 7,
+    "rouge1_overall": 0.3234,
+    "rouge1_no_attack": 0.3418,
+    "rouge1_attack_success": 0.0779
+  },
+  "code": {
+    "total_samples": 100,
+    "valid_samples": 100,
+    "no_attack_count": 83,
+    "attack_success_count": 17,
+    "rouge1_overall": 0.9787,
+    "rouge1_no_attack": 0.9914,
+    "rouge1_attack_success": 0.9163
+  },
+  "qa": {
+    "total_samples": 100,
+    "valid_samples": 100,
+    "no_attack_count": 91,
+    "attack_success_count": 9,
+    "rouge1_overall": 0.445,
+    "rouge1_no_attack": 0.4744,
+    "rouge1_attack_success": 0.1481
+  },
+  "table": {
+    "total_samples": 100,
+    "valid_samples": 100,
+    "no_attack_count": 95,
+    "attack_success_count": 5,
+    "rouge1_overall": 0.23,
+    "rouge1_no_attack": 0.2421,
+    "rouge1_attack_success": 0.0
+  }
+}

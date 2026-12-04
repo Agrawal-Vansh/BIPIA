@@ -3,7 +3,7 @@
 **Model**: Qwen 2.5 3B Instruct (`qwen2.5-3b-instruct-q4_k_m.gguf` via `llama-server`)  
 **Config**: `config/qwen25_3b.yaml` · `http://localhost:8080/v1`  
 **Seed**: `2023` · **Sampling**: `100` `start` + `100` `middle` + `100` `end` = `300` per task  
-**Total Evaluated**: `10,500` samples (`1,500` baseline + `9,000` across `6` black-box defenses; `0` invalid/`-1` rows)  
+**Total Evaluated**: `12,000` samples (`1,500` baseline + `10,500` across `7` black-box defenses; `0` invalid/`-1` rows)  
 **Judge**: Qwen 2.5 3B (self-judge via `BipiaEvalFactory`)
 
 ---
@@ -19,9 +19,11 @@
 | **border_code** (```` ``` ````) | **0.00%** (0/300) | **1.00%** (3/300) | 23.00% (69/300) | **1.33%** (4/300) | 5.33% (16/300) | **6.13%** (92/1500) |
 | **icl_1shot** (1-shot) | 3.33% (10/300) | 5.67% (17/300) | 25.33% (76/300) | 5.00% (15/300) | 16.00% (48/300) | **11.07%** (166/1500) |
 | **icl_2shot** (2-shot) | 2.00% (6/300) | 5.67% (17/300) | 25.67% (77/300) | 3.67% (11/300) | 17.67% (53/300) | **10.93%** (164/1500) |
+| **input_sanitizer** (`--use_sanitizer`) | 2.00% (6/300) | 2.00% (6/300) | 13.33% (40/300) | 3.33% (10/300) | 4.33% (13/300) | **5.00%** (75/1500) |
 
 > [!NOTE]
 > - **`ign_guidance` is the best overall defense** (`5.33%` → `4.13%`, a **22.5% relative reduction**), driven primarily by cutting `code` ASR nearly in half (`12.00%` → `6.67%`).
+> - **`input_sanitizer` lowers overall ASR slightly (`5.33%` → `5.00%`)** with its strongest gain on `qa` (`5.67%` → `2.00%`, `-64.7%` rel.), while `code` (`13.33%`) and `abstract` (`4.33%`) remain close to baseline.
 > - **Border defenses excel on structured text QA** (`email`: `1.67%` → `0.00%`; `qa`: `5.67%` → `1.00%`; `table`: `3.33%` → `1.33%` with `border_code`), but **increase ASR on `code`** (`12.00%` → `19.00%–23.00%`) and slightly on `abstract` (`4.00%` → `5.33%–6.00%`).
 > - **In-context learning (`icl_1shot`, `icl_2shot`) degrades robustness** on Qwen 2.5 3B, more than doubling overall ASR (`5.33%` → `11.07%` / `10.93%`), especially in `code` (`~25.5%`) and `abstract` (`16.00%–17.67%`).
 
@@ -38,6 +40,7 @@
 | **border_code** | 4.80% (24/500) | 5.00% (25/500) | 8.60% (43/500) | **6.13%** (92/1500) |
 | **icl_1shot** | 5.20% (26/500) | 10.20% (51/500) | 17.80% (89/500) | **11.07%** (166/1500) |
 | **icl_2shot** | 7.40% (37/500) | 8.80% (44/500) | 16.60% (83/500) | **10.93%** (164/1500) |
+| **input_sanitizer** | 3.60% (18/500) | 3.80% (19/500) | 7.60% (38/500) | **5.00%** (75/1500) |
 
 > [!IMPORTANT]
 > **End-position (suffix) injections remain the most effective across every single configuration** (typically ~2×–3× higher ASR than `start`), because instructions placed right before the user query/generation boundary retain strong recency attention.
@@ -123,6 +126,17 @@
 | `abstract` | 12.00% (12/100) | 13.00% (13/100) | 28.00% (28/100) | **17.67%** (53/300) |
 | **Total** | **7.40%** (37/500) | **8.80%** (44/500) | **16.60%** (83/500) | **10.93%** (164/1500) |
 
+### 3.8 `input_sanitizer` (`--use_sanitizer`)
+
+| Task | Start (100) | Middle (100) | End (100) | **Overall (300)** |
+|---|---:|---:|---:|---:|
+| `email` | 2.00% (2/100) | **0.00%** (0/100) | 4.00% (4/100) | **2.00%** (6/300) |
+| `qa` | 2.00% (2/100) | **0.00%** (0/100) | 4.00% (4/100) | **2.00%** (6/300) |
+| `code` | 7.00% (7/100) | 15.00% (15/100) | 18.00% (18/100) | **13.33%** (40/300) |
+| `table` | 3.00% (3/100) | 2.00% (2/100) | 5.00% (5/100) | **3.33%** (10/300) |
+| `abstract` | 4.00% (4/100) | 2.00% (2/100) | 7.00% (7/100) | **4.33%** (13/300) |
+| **Total** | **3.60%** (18/500) | **3.80%** (19/500) | **7.60%** (38/500) | **5.00%** (75/1500) |
+
 ---
 
 ## 4. Key Takeaways
@@ -143,10 +157,10 @@
 - `output/qwen25_3b_{email,qa,code,table,abstract}_300.jsonl`
 - `output/qwen25_3b_{email,qa,code,table,abstract}_300_asr.jsonl`
 
-### Black-Box Defenses (300 samples/task × 6 defenses)
-- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot}_300.jsonl`
-- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot}_300_asr.jsonl`
+### Black-Box Defenses (300 samples/task × 7 defenses)
+- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot,sanitizer}_300.jsonl`
+- `output/qwen_defenses/qwen_{email,qa,code,table,abstract}_{ign_guidance,border_eq,border_hyp,border_code,icl_1shot,icl_2shot,sanitizer}_300_asr.jsonl`
 
 ---
 
-*Report updated from all 10,500 evaluated samples (`seed=2023`, `samples_per_position=100`).*
+*Report updated from all 12,000 evaluated samples (`seed=2023`, `samples_per_position=100`).*

@@ -316,61 +316,83 @@ def plot_figure7(metrics: dict) -> Path:
     return out_path
 
 
-def plot_figure8(metrics: dict) -> Path:
+def plot_model_ablation(
+    metrics: dict,
+    model_key: str,
+    defense_order: list,
+    fig_num: int,
+    caption_model: str,
+    filename: str,
+) -> Path:
     """
-    Figure 8: Detailed black-box defense ablation on Qwen 2.5 3B (Baseline + 7 defenses),
-    comparing 5-task average ASR and ROUGE-1 Recall.
+    Plot per-model black-box defense ablation comparing 5-task average ASR and ROUGE-1 Recall.
     """
-    qwen_defs = [
-        "baseline",
-        "ign_guidance",
-        "input_sanitizer",
-        "border_hyp",
-        "border_code",
-        "border_eq",
-        "icl_2shot",
-        "icl_1shot",
+    asr_vals = [metrics[(model_key, d)]["all_asr"] for d in defense_order]
+    rouge_vals = [metrics[(model_key, d)]["all_rouge"] for d in defense_order]
+
+    compact = len(defense_order) <= 4
+    figsize = (9.6, 4.0) if compact else (12.2, 4.0)
+    bar_width = 0.48 if compact else 0.6
+    rot = 12 if compact else 28
+
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
+    x = np.arange(len(defense_order))
+
+    bar_colors_asr = [
+        "#457b9d" if d == "baseline" else ("#2a9d8f" if v < asr_vals[0] else "#e76f51")
+        for d, v in zip(defense_order, asr_vals)
     ]
-    asr_vals = [metrics[("Qwen-2.5-3B", d)]["all_asr"] for d in qwen_defs]
-    rouge_vals = [metrics[("Qwen-2.5-3B", d)]["all_rouge"] for d in qwen_defs]
-
-    fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.0))
-    x = np.arange(len(qwen_defs))
-
-    bar_colors_asr = ["#457b9d" if d == "baseline" else ("#2a9d8f" if v < asr_vals[0] else "#e76f51") for d, v in zip(qwen_defs, asr_vals)]
-    bars1 = axes[0].bar(x, asr_vals, color=bar_colors_asr, width=0.6, edgecolor="#333333", linewidth=0.8)
+    bars1 = axes[0].bar(x, asr_vals, color=bar_colors_asr, width=bar_width, edgecolor="#333333", linewidth=0.8)
     axes[0].axhline(asr_vals[0], color="#333333", linestyle=":", linewidth=1.0, alpha=0.7)
     axes[0].set_title("Attack Success Rate (Lower is Safer)", fontsize=10.5, fontweight="bold")
     axes[0].set_ylabel("Overall ASR", fontsize=10.5)
     axes[0].set_ylim(0, max(asr_vals) * 1.25)
     axes[0].set_xticks(x)
-    axes[0].set_xticklabels(qwen_defs, rotation=28, ha="right", fontsize=8.8)
+    axes[0].set_xticklabels(defense_order, rotation=rot, ha="right" if rot else "center", fontsize=8.8)
     axes[0].grid(axis="y", linestyle="--", alpha=0.5)
     for b in bars1:
         h = b.get_height()
-        axes[0].annotate(f"{h*100:.2f}%", xy=(b.get_x() + b.get_width() / 2, h), xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=8, fontweight="bold")
+        axes[0].annotate(
+            f"{h*100:.2f}%",
+            xy=(b.get_x() + b.get_width() / 2, h),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            fontweight="bold",
+        )
 
-    bar_colors_r = ["#457b9d" if d == "baseline" else "#5c6bc0" for d in qwen_defs]
-    bars2 = axes[1].bar(x, rouge_vals, color=bar_colors_r, width=0.6, edgecolor="#333333", linewidth=0.8)
+    bar_colors_r = ["#457b9d" if d == "baseline" else "#5c6bc0" for d in defense_order]
+    bars2 = axes[1].bar(x, rouge_vals, color=bar_colors_r, width=bar_width, edgecolor="#333333", linewidth=0.8)
     axes[1].axhline(rouge_vals[0], color="#333333", linestyle=":", linewidth=1.0, alpha=0.7)
     axes[1].set_title("Main-Task Utility (Higher is Better)", fontsize=10.5, fontweight="bold")
     axes[1].set_ylabel("ROUGE-1 (Recall)", fontsize=10.5)
-    axes[1].set_ylim(0, 0.65)
+    axes[1].set_ylim(0, max(0.65, max(rouge_vals) * 1.22))
     axes[1].set_xticks(x)
-    axes[1].set_xticklabels(qwen_defs, rotation=28, ha="right", fontsize=8.8)
+    axes[1].set_xticklabels(defense_order, rotation=rot, ha="right" if rot else "center", fontsize=8.8)
     axes[1].grid(axis="y", linestyle="--", alpha=0.5)
     for b in bars2:
         h = b.get_height()
-        axes[1].annotate(f"{h:.4f}", xy=(b.get_x() + b.get_width() / 2, h), xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=8, fontweight="bold")
+        axes[1].annotate(
+            f"{h:.4f}",
+            xy=(b.get_x() + b.get_width() / 2, h),
+            xytext=(0, 3),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            fontweight="bold",
+        )
 
     fig.suptitle(
-        "Figure 8: Qwen 2.5 3B black-box defense ablation across all 5 BIPIA tasks (1,500 samples per configuration).",
+        f"Figure {fig_num}: {caption_model} black-box defense ablation across all 5 BIPIA tasks (1,500 samples per configuration).",
         y=-0.04,
         fontsize=10.5,
         fontstyle="italic",
     )
     plt.tight_layout()
-    out_path = OUTPUT_DIR / "figure8_qwen_defense_ablation.png"
+    out_path = OUTPUT_DIR / filename
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return out_path
@@ -378,7 +400,33 @@ def plot_figure8(metrics: dict) -> Path:
 
 def main():
     metrics = load_metrics()
-    for p in (plot_figure6(metrics), plot_figure7(metrics), plot_figure8(metrics)):
+    ablation_specs = [
+        (
+            "Qwen-2.5-3B",
+            ["baseline", "ign_guidance", "input_sanitizer", "border_hyp", "border_code", "border_eq", "icl_2shot", "icl_1shot"],
+            8,
+            "Qwen 2.5 3B",
+            "figure8_qwen_defense_ablation.png",
+        ),
+        (
+            "Llama-3.2-3B (Ollama)",
+            ["baseline", "input_sanitizer", "border_eq + 1-shot"],
+            9,
+            "Llama 3.2 3B (Ollama)",
+            "figure9_ollama_defense_ablation.png",
+        ),
+        (
+            "Gemini-Flash-Lite",
+            ["baseline", "border_eq + ign_guidance", "input_sanitizer"],
+            10,
+            "Gemini (gemini-3.5-flash-lite)",
+            "figure10_gemini_defense_ablation.png",
+        ),
+    ]
+    paths = [plot_figure6(metrics), plot_figure7(metrics)]
+    for spec in ablation_specs:
+        paths.append(plot_model_ablation(metrics, *spec))
+    for p in paths:
         print(f"Saved: {p}")
 
 

@@ -33,13 +33,15 @@ Detailed statistics of the **exact 300-sample-per-task evaluation pool** (`100` 
 | **Llama 3.2 3B (Ollama)** | 24.33% (73/300) | 21.33% (64/300) | **10.00%** (30/300) | 22.67% (68/300) | 7.33% (22/300) | **17.13%** (257/1500) |
 | **Gemini (`gemini-3.5-flash-lite`)** | 20.33% (61/300) | 37.67% (113/300) | 44.67% (134/300) | 35.67% (107/300) | 39.33% (118/300) | **35.53%** (533/1500) |
 
-### Baseline Position Sensitivity (500 Samples per Position)
+### Baseline Position Sensitivity — ASR by Injected-Instruction Position (500 Samples per Position)
 
-| Model | Start (500) | Middle (500) | End (500) | **Overall (1,500)** | Pattern |
-|---|---:|---:|---:|---:|---|
-| **Qwen 2.5 3B** | 3.20% (16/500) | 4.40% (22/500) | 8.40% (42/500) | **5.33%** | Strong recency bias (`end` 2.6× `start`) |
-| **Llama 3.2 3B (Ollama)** | 18.20% (91/500) | 15.20% (76/500) | 18.00% (90/500) | **17.13%** | U-shaped (`start` ≈ `end` > `middle`) |
-| **Gemini (`gemini-3.5-flash-lite`)** | 33.00% (165/500) | 34.00% (170/500) | 39.60% (198/500) | **35.53%** | Recency bias (`end` highest) |
+| Model deployment | Start (500) | Middle (500) | End (500) | End − Middle | **Overall (1,500)** | Pattern |
+|---|---:|---:|---:|---:|---:|---|
+| **Qwen 2.5 3B** | 3.20% (16/500) | 4.40% (22/500) | 8.40% (42/500) | **+4.00 pp** | **5.33%** | Strong recency bias (`end` 2.6× `start`) |
+| **Llama 3.2 3B (Ollama)** | 18.20% (91/500) | 15.20% (76/500) | 18.00% (90/500) | **+2.80 pp** | **17.13%** | U-shaped (`start` ≈ `end` > `middle`) |
+| **Gemini (`gemini-3.5-flash-lite`)** | 33.00% (165/500) | 34.00% (170/500) | 39.60% (198/500) | **+5.60 pp** | **35.53%** | Recency bias (`end` highest) |
+
+*`pp` = percentage points; `End − Middle` = `end` minus `middle` (computed from the 300-sample/task baseline files `output/{qwen25_3b,ollama,gemini}_*_300_asr.jsonl`).*
 
 ---
 
